@@ -41,6 +41,10 @@ Build output (`target/`), packages and review screenshots stay out of git.
 The open review of recent work, its method and findings: `docs/REVIEW.md` in
 the lumaglass repo.
 
+Marquee (the Plex app, `/data/home/Marquee`) is a fork with its own workflow:
+read `docs/marquee/agent-guide.md` there before working on it. What is
+installed on the TV is in `/data/home/Marquee-BUILD-NOTES.md`.
+
 # Writing conventions
 
 Applies to commit messages, PR descriptions, release notes, README and docs.
