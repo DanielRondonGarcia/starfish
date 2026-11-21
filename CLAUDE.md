@@ -37,6 +37,14 @@ Build output (`target/`), packages and review screenshots stay out of git.
   Privileged work stays in the trusted helper and runs only while its plugin
   is enabled. Reusable engines carry no LumaTV dependencies, so they can ship
   as standalone homebrew apps.
+- Panel care (the owner keeps this OLED for years): nothing may wear the
+  panel faster. No bright element stays in one place for long: static UI
+  (status bar, badges, clocks, docks, overlays over apps) hides, dims or
+  drifts after a short dwell, and idle screens dim and then hand over to the
+  saver. No preset raises light output above the owner's own SDR level, and
+  LG's panel protections (Screen Shift, Logo Luminance, the pixel refresher
+  schedule) are never turned off, weakened or interrupted. A new always-on or
+  long-dwell element states its dwell, brightness and movement in its commit.
 
 The open review of recent work, its method and findings: `docs/REVIEW.md` in
 the lumaglass repo.
