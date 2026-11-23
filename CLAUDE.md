@@ -45,6 +45,14 @@ Build output (`target/`), packages and review screenshots stay out of git.
   LG's panel protections (Screen Shift, Logo Luminance, the pixel refresher
   schedule) are never turned off, weakened or interrupted. A new always-on or
   long-dwell element states its dwell, brightness and movement in its commit.
+- TV storage: nothing written on the set grows without bound. SAM starts
+  apps with an unlimited core size and `core_pattern` `core`, so a crash
+  drops a 160-290 MB dump into the app's install directory, which reinstalls
+  keep; every app and helper sets `RLIMIT_CORE` to 0 at start. Logs keep at
+  most the current and previous run; caches, captures and receipts have a
+  size cap or are deleted when done. Diagnostics pulled for analysis are
+  deleted from the set once analysed, and never copied off it when they may
+  hold sign-in secrets.
 
 The open review of recent work, its method and findings: `docs/REVIEW.md` in
 the lumaglass repo.
