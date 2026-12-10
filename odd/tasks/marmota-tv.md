@@ -30,7 +30,8 @@ T7 docs access levels — commit: 50a2b68 (done)
 T8 phase 3 — distinguish audio-only screen-off from standby and unknown telemetry.
 T9 phase 3 — retire AVS as a live current measurement.
 T10 phase 3 — record target evidence and outstanding compatibility checks in `docs/COMPATIBILITY.md` — commit: b0fd30b (done)
-T11 phase 3 — picture settings fallback to com.webos.settingsservice — commit: pending
+T11 phase 3 — picture settings fallback to com.webos.settingsservice — commit: 8f3d7f8 (done)
+T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, pidfiles, port 8090; never stops a /var/lib/tvweb install — commit: pending
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

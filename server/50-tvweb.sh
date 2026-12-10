@@ -1,16 +1,17 @@
 #!/bin/sh
 # webosbrew boot hook: start the tvweb monitor server.
-# Install to /var/lib/webosbrew/init.d/50-tvweb (chmod +x).
+# Install to /var/lib/webosbrew/init.d/55-marmota-tv (chmod +x).
 # Note: BusyBox run-parts ignores filenames containing a dot (.),
 # so this hook must not have a .sh extension in init.d.
-# Remove /var/lib/webosbrew/init.d/50-tvweb to uninstall.
+# Remove /var/lib/webosbrew/init.d/55-marmota-tv to uninstall.
 # Nothing on the read-only rootfs is touched.
 #
 # Deliberately defensive: never block boot, never respawn-loop. If the
 # server is missing or node is gone, this exits quietly.
 
 [ -x /usr/bin/node ] || exit 0
-[ -f /var/lib/tvweb/tvweb.js ] || exit 0
+[ -f /var/lib/marmota-tv/tvweb.js ] || exit 0
+APP_PATH=/var/lib/marmota-tv/tvweb.js
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin:$PATH
 
@@ -27,19 +28,20 @@ ulimit -c 0 2>/dev/null
 # line stays as a fallback for installs that predate that script.
 (
   sleep 20   # let the TV finish booting before adding load
-  /usr/bin/pkill -9 -f tvweb.js 2>/dev/null || true
+  # Only our own path: a Starfish or Glasshouse install may run the same file name from /var/lib/tvweb.
+  /usr/bin/pkill -9 -f "$APP_PATH" 2>/dev/null || true
   sleep 1
-  if [ -f /var/lib/tvweb/services_stopped ]; then
+  if [ -f /var/lib/marmota-tv/services_stopped ]; then
     while read -r job; do
       [ -n "$job" ] && /sbin/initctl stop "$job" >/dev/null 2>&1
-    done < /var/lib/tvweb/services_stopped
+    done < /var/lib/marmota-tv/services_stopped
   fi
 
-  if [ -x /var/lib/tvweb/tvwebctl ]; then
-    /var/lib/tvweb/tvwebctl start
+  if [ -x /var/lib/marmota-tv/tvwebctl ]; then
+    /var/lib/marmota-tv/tvwebctl start
   else
-    setsid /usr/bin/node /var/lib/tvweb/tvweb.js \
-      > /var/lib/tvweb/tvweb.log 2>&1 &
+    setsid /usr/bin/node /var/lib/marmota-tv/tvweb.js \
+      > /var/lib/marmota-tv/tvweb.log 2>&1 &
   fi
 ) &
 

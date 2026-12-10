@@ -242,7 +242,7 @@ versions and panel types.
 
 **If you run it on anything else, please open an issue whether it's working or not**
 Include your model, webOS version and
-`/var/lib/tvweb/tvweb.log` and I will add a row.
+`/var/lib/marmota-tv/tvweb.log` and I will add a row.
 
 ---
 
@@ -267,10 +267,10 @@ cd server
 ./deploy.sh <tv-ip> --persist
 ```
 
-Then open **`http://<tv-ip>:8080/`**.
+Then open **`http://<tv-ip>:8090/`**.
 
 No configuration is needed for this part. Without a config file the dashboard
-runs on port 8080, the controls are live, MQTT is off, and power off / reboot
+runs on port 8090, the controls are live, MQTT is off, and power off / reboot
 are disabled. Nothing is sent anywhere: the server talks to the TV and to
 whoever opens the page.
 
@@ -342,7 +342,7 @@ own model and firmware at runtime.
 
 `deploy.sh` only installs this file if the TV does not already have one, so it
 will not overwrite settings saved from the dashboard. To replace an existing
-config, edit it through the dashboard or remove `/var/lib/tvweb/config.json`
+config, edit it through the dashboard or remove `/var/lib/marmota-tv/config.json`
 first.
 
 ### Which settings live where
@@ -354,7 +354,7 @@ identity &mdash; the things that decide *where* telemetry goes.
 `token` are file-only. They
 decide *who can reach the server at all*, and a web UI able to widen its own
 exposure would defeat the point of setting them. Edit those in `config.json`
-and redeploy, or edit `/var/lib/tvweb/config.json` on the TV and restart.
+and redeploy, or edit `/var/lib/marmota-tv/config.json` on the TV and restart.
 
 The server ships read-only. Controls need `allowControl` and a `token`; panel
 protections, the service menu, consent flags and the `/etc/hosts` ad-block also
@@ -409,16 +409,16 @@ example automations.
 ## Managing it
 
 ```bash
-ssh root@<tv-ip> /var/lib/tvweb/tvwebctl status    # start | stop | restart | status
+ssh root@<tv-ip> /var/lib/marmota-tv/tvwebctl status    # start | stop | restart | status
 ```
 
 ## Uninstalling
 
 ```bash
 ssh root@<tv-ip>
-/var/lib/tvweb/tvwebctl stop
-rm -rf /var/lib/tvweb
-rm -f /var/lib/webosbrew/init.d/50-tvweb*
+/var/lib/marmota-tv/tvwebctl stop
+rm -rf /var/lib/marmota-tv
+rm -f /var/lib/webosbrew/init.d/55-marmota-tv*
 ```
 
 Nothing on the TV's read-only rootfs is ever modified.

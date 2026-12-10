@@ -36,7 +36,7 @@ var CONFIG = {
   // MQTT-only install has no reason to expose one.  { "web": { "enabled": false } }
   web: { enabled: true },
 
-  port: 8080,           // dashboard port
+  port: 8090,           // dashboard port; 8080 is left to an upstream Starfish install
   host: '0.0.0.0',      // '127.0.0.1' to keep it TV-local only
 
   // Read-only by default: the dashboard and MQTT bridge monitor only. Controls
@@ -106,11 +106,11 @@ function argvConfigPath() {
  * read; when none exists yet (a fresh install) it stays at the install path,
  * so the first save from the dashboard creates the file the boot hook reads.
  */
-var CONFIG_FILE = '/var/lib/tvweb/config.json';
+var CONFIG_FILE = '/var/lib/marmota-tv/config.json';
 
 function loadConfig() {
   var override = argvConfigPath();
-  var paths = override ? [override] : ['/var/lib/tvweb/config.json', './config.json'];
+  var paths = override ? [override] : ['/var/lib/marmota-tv/config.json', './config.json'];
   if (override) CONFIG_FILE = override;
   for (var i = 0; i < paths.length; i++) {
     try {
@@ -872,7 +872,7 @@ function refreshInstalledApps(cb) {
   });
 }
 
-var ADBLOCK_HOSTS_FILE = '/var/lib/tvweb/adblock_hosts';
+var ADBLOCK_HOSTS_FILE = '/var/lib/marmota-tv/adblock_hosts';
 /*
  * Written into the table and looked for in the live /etc/hosts. Asking
  * /proc/mounts whether anything is mounted there answers a different question:
@@ -880,7 +880,7 @@ var ADBLOCK_HOSTS_FILE = '/var/lib/tvweb/adblock_hosts';
  * reported the blocker as on while none of these domains were in effect.
  */
 var ADBLOCK_MARKER = '# LG Ad & Telemetry Blackhole (lg-webos-mqtt)';
-var ADBLOCK_FLAG_FILE = '/var/lib/tvweb/adblock_enabled';
+var ADBLOCK_FLAG_FILE = '/var/lib/marmota-tv/adblock_enabled';
 /* Ad, tracking and telemetry hosts. Nothing on the TV needs to reach them. */
 var ADBLOCK_ADS = [
   'ad.lgsmartad.com',
@@ -2512,7 +2512,7 @@ var PRIVACY_DAEMONS = {
  * upstart supervises can be held down at all - the bus starts the others back
  * up the moment anything asks them a question.
  */
-var SERVICES_FILE = '/var/lib/tvweb/services_stopped';
+var SERVICES_FILE = '/var/lib/marmota-tv/services_stopped';
 var SERVICE_CONTROLLABLE = { uploadd: true, rdxd: true };
 
 function stoppedServices() {
@@ -2815,7 +2815,7 @@ var hasMediaState = false;
  * still work on it, and anything staged by an older version is removed.
  */
 var SCREENSAVER_APP_DIR = '/usr/palm/applications/com.webos.app.screensaver';
-var SCREENSAVER_DIR = '/var/lib/tvweb/screensaver';
+var SCREENSAVER_DIR = '/var/lib/marmota-tv/screensaver';
 
 function clearStagedScreensaver() {
   // Older versions bind-mounted SCREENSAVER_DIR over the app and left a
@@ -3285,7 +3285,7 @@ var WEB_ENABLED = !(CONFIG.web && CONFIG.web.enabled === false);
 
 var ASSET_DIRS = [
   path.join(__dirname, 'assets'),
-  '/var/lib/tvweb/assets'
+  '/var/lib/marmota-tv/assets'
 ];
 
 function assetPath(rel) {
@@ -3487,7 +3487,7 @@ function writeSettings(patch, cb) {
  * cannot leave a half-migrated bridge behind.
  */
 function restartSelf() {
-  var ctl = [path.join(__dirname, 'tvwebctl'), '/var/lib/tvweb/tvwebctl'];
+  var ctl = [path.join(__dirname, 'tvwebctl'), '/var/lib/marmota-tv/tvwebctl'];
   for (var i = 0; i < ctl.length; i++) {
     if (!fs.existsSync(ctl[i])) continue;
     try {
@@ -5387,7 +5387,7 @@ function setupHomeAssistant() {
  * A timer that stops firing is the signal that catches it. /var/run is tmpfs,
  * so this costs no flash writes.
  */
-var BEAT_FILE = '/var/run/tvweb.beat';
+var BEAT_FILE = '/var/run/marmota-tv.beat';
 
 /* Seconds, not milliseconds: the watchdog is busybox ash, whose arithmetic is
    32-bit, and a 13-digit millisecond stamp overflows it into nonsense. */
