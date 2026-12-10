@@ -1,5 +1,5 @@
 # Marmota TV — fork of Starfish for LG webOS (OLED48C5PSA, webOS 26)
-Phased fork. Phases 1-2 established the baseline; phase 3 is in progress.
+Phased fork. Phase 3 compatibility checks are closed; persistent installation and broader coexistence validation remain in later phases.
 Decisions: brand and on-TV paths become Marmota TV; internal code names (tvweb.js, functions) stay for upstream merges.
 
 ## Specs
@@ -32,7 +32,7 @@ T9 phase 3 — retire AVS as a live current measurement — commit: b0fd30b.
 T10 phase 3 — record target evidence and outstanding compatibility checks in `docs/COMPATIBILITY.md` — commit: b0fd30b (done)
 T11 phase 3 — picture settings fallback to com.webos.settingsservice — commit: 8f3d7f8 (done)
 T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, pidfiles, port 8090; never stops a /var/lib/tvweb install — commit: cb85759.
-T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4 (counter unit pending observation).
+T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4. Two timed intervals support ten-minute units on the target; see `docs/COMPATIBILITY.md`.
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 Later phases remain in `docs/AUDIT.md`.
 

@@ -7,7 +7,7 @@
 | Missing or unrecognized power state | Local HTTP fixture for a failed Luna reply | Report unknown system and screen state. MQTT does not publish a new switch state on unknown; expiry of a previously retained state remains pending. |
 | AVS | CPU 71 mA and core 177 mA fields stayed unchanged under varying CPU load. | Expose only labeled parameters in `avs`. Do not sum them or use them for energy estimates. |
 | Picture settings | `com.webos.service.settings` and `com.webos.settingsservice` both answered `getSystemSettings` on the set; `energySaving: "auto"` was present | The primary service is read first; `com.webos.settingsservice` is queried only when the primary reply carries no settings, and a reply with `returnValue: false` is not trusted. Covered by a local fixture, not yet exercised on the TV. |
-| Panel usage | `panelcontroller/getPanelUsageTime` read 9296 → 9303 while uptime advanced about 64 minutes | Consistent with the ten-minute units the runtime assumes (about 1550 h), not yet confirmed; a minutes counter would have advanced about 64. `/api/stats` and telemetry report the raw counter as `oled.panel_usage_raw` beside the derived hours. |
+| Panel usage | `panelcontroller/getPanelUsageTime` advanced 9296 → 9303 over about 64 minutes, then 9303 → 9305 over exactly 1500 s of uptime (6115 → 7615 s) | Both observations support the existing ten-minute conversion on this set (9305 ≈ 1551 h); the samples do not establish which screen states count toward usage. The raw value is reported as `oled.panel_usage_raw`. |
 
 ## On-device resource baseline
 
