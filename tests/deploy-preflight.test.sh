@@ -44,6 +44,12 @@ SH
 cat > "$tmp/bin/scp" <<'SH'
 #!/usr/bin/env bash
 printf 'scp:%s\n' "${!#}" >> "$TRACE"
+if [ "${FAIL_LUMINANCE:-0}" = 1 ]; then
+  case ${!#} in
+    */luminance.js) echo 'mock: luminance transfer failed' >&2; exit 71 ;;
+  esac
+fi
+exit 0
 SH
 cat > "$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
@@ -117,4 +123,8 @@ run 0
 grep -Fx 'ssh:umask 077; set -C; cat > /var/lib/marmota-tv/config.json' "$TRACE"
 grep -Fx 'curl:http://mock-tv:8100/api/caps' "$TRACE"
 grep -Fx 'scp:root@mock-tv:/var/lib/marmota-tv/luminance.js' "$TRACE"
-printf '%s\n' '9 deploy preflight scenarios passed'
+export FAIL_LUMINANCE=1
+run 71
+grep -Fx 'mock: luminance transfer failed' "$tmp/stderr"
+absent '^scp:.*tvweb\.js$|tvwebctl restart|^curl:'
+printf '%s\n' '10 deploy preflight scenarios passed'
