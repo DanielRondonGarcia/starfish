@@ -9,6 +9,14 @@
 | Picture settings | `com.webos.service.settings` and `com.webos.settingsservice` both answered `getSystemSettings` on the set; `energySaving: "auto"` was present | The primary service is read first; `com.webos.settingsservice` is queried only when the primary reply carries no settings, and a reply with `returnValue: false` is not trusted. Covered by a local fixture, not yet exercised on the TV. |
 | Panel usage | `panelcontroller/getPanelUsageTime` advanced 9296 → 9303 over about 64 minutes, then 9303 → 9305 over exactly 1500 s of uptime (6115 → 7615 s) | Both observations support the existing ten-minute conversion on this set (9305 ≈ 1551 h); the samples do not establish which screen states count toward usage. The raw value is reported as `oled.panel_usage_raw`. |
 
+## CleanYourTV coexistence
+
+Read-only SSH inventory found CleanYourTV's boot hooks, a tmpfs mount at
+`/etc/hosts`, and no Marmota or Starfish install directories. No listener was
+observed on TCP 8090. The installer has a local simulated-transport preflight
+suite (`bash tests/deploy-preflight.test.sh`). The boot-hook and launcher
+coexistence have not been exercised by installing on the set.
+
 ## On-device resource baseline
 
 The server from `b3da5b4` ran from stdin on `127.0.0.1:18090`, without a

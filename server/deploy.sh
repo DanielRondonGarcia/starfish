@@ -39,12 +39,10 @@ deploy_ssh() {
   for f in $FILES; do
     scp "${SSH_OPTS[@]}" -q "$DIR/$f" "root@$TV:/var/lib/marmota-tv/$f"
   done
-  if [ -n "$CONFIG_FILE" ]; then
-    if ! ssh "${SSH_OPTS[@]}" "root@$TV" '[ -f /var/lib/marmota-tv/config.json ]'; then
-      echo "initializing config from $(basename "$CONFIG_FILE") ..."
-      scp "${SSH_OPTS[@]}" -q "$CONFIG_FILE" "root@$TV:/var/lib/marmota-tv/config.json"
-      ssh "${SSH_OPTS[@]}" "root@$TV" 'chmod 600 /var/lib/marmota-tv/config.json'
-    fi
+  if [ "$CONFIG_SOURCE" = new ] && [ -n "$CONFIG_FILE" ]; then
+    echo "initializing config from $(basename "$CONFIG_FILE") ..."
+    # Do not replace a config created between preflight and deployment.
+    ssh "${SSH_OPTS[@]}" "root@$TV" 'umask 077; set -C; cat > /var/lib/marmota-tv/config.json' < "$CONFIG_FILE"
   fi
 
   if [ -n "$PERSIST" ]; then
@@ -81,29 +79,37 @@ if [ -f "$DIR/config.$TV.json" ]; then
 elif [ -f "$DIR/config.json" ]; then
   CONFIG_FILE="$DIR/config.json"
 fi
-proposed_port=8090
-if [ -n "$CONFIG_FILE" ]; then
-  proposed_port=$(node "$DIR/check-install.js" --settings "$CONFIG_FILE")
+preflight() {
+  ssh "${SSH_OPTS[@]}" "root@$TV" "/usr/bin/node - $1" < "$DIR/check-install.js"
+}
+result=$(preflight detect)
+if [ "$result" = missing ]; then
+  proposed_port=8090
+  if [ -n "$CONFIG_FILE" ]; then
+    proposed_port=$(node "$DIR/check-install.js" --settings "$CONFIG_FILE")
+  fi
+  if [[ ! $proposed_port =~ ^[0-9]{1,5}$ ]]; then
+    echo 'Invalid proposed dashboard port; nothing was changed.' >&2
+    exit 1
+  fi
+  result=$(preflight "$proposed_port")
 fi
-if [[ ! $proposed_port =~ ^[0-9]{1,5}$ ]]; then
-  echo 'Invalid proposed dashboard port; nothing was changed.' >&2
-  exit 1
-fi
-if ! WEB_PORT=$(ssh "${SSH_OPTS[@]}" "root@$TV" "/usr/bin/node - $proposed_port" < "$DIR/check-install.js"); then
-  exit 1
-fi
-if [[ ! $WEB_PORT =~ ^[0-9]{1,5}$ ]]; then
+if [[ ! $result =~ ^(existing|new)\ ([0-9]{1,5})$ ]]; then
   echo 'Could not establish dashboard port; nothing was changed.' >&2
   exit 1
 fi
+CONFIG_SOURCE=${BASH_REMATCH[1]}
+WEB_PORT=${BASH_REMATCH[2]}
 
 deploy_ssh
 
 echo
+echo "verifying ..."
 if [ "$WEB_PORT" = 0 ]; then
   echo "dashboard disabled in config (web.enabled=false) - mqtt bridge only."
 else
-  curl -s --max-time 8 "http://$TV:$WEB_PORT/api/caps" || echo "(no response yet - give it a moment)"
+  verify_port=${PORT:-$WEB_PORT}
+  curl -s --max-time 8 "http://$TV:$verify_port/api/caps" || echo "(no response yet - give it a moment)"
   echo
-  echo "open  http://$TV:$WEB_PORT/"
+  echo "open  http://$TV:$verify_port/"
 fi

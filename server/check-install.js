@@ -38,16 +38,23 @@ try {
   if (process.argv[2] === '--settings') {
     port = readPort(process.argv[3]);
   } else {
+    var source = 'existing';
     try { port = readPort(remoteConfig); }
     catch (e) {
       if (e.code !== 'ENOENT') throw e;
-      port = Number(process.argv[2]);
+      source = 'new';
+      port = process.argv[2] === 'detect' ? null : Number(process.argv[2]);
     }
-    if (port && (portListening('/proc/net/tcp', port) || portListening('/proc/net/tcp6', port))) {
-      throw new Error('Dashboard port ' + port + ' is already in use');
+    if (port === null) {
+      console.log('missing');
+    } else {
+      if (port && (portListening('/proc/net/tcp', port) || portListening('/proc/net/tcp6', port))) {
+        throw new Error('Dashboard port ' + port + ' is already in use');
+      }
+      console.log(source + ' ' + port);
     }
   }
-  console.log(port);
+  if (process.argv[2] === '--settings') console.log(port);
 } catch (e) {
   console.error(e.message + '; nothing was changed.');
   process.exitCode = 1;

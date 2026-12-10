@@ -31,7 +31,12 @@ cat > "$tmp/bin/ssh" <<'SH'
 #!/usr/bin/env bash
 printf 'ssh:%s\n' "${!#}" >> "$TRACE"
 case ${!#} in
-  '/usr/bin/node - '*) cmd=${!#}; node -r "$MOCK_FS" - "${cmd##* }" ;;
+  '/usr/bin/node - '*)
+    if [ "${CHECK_FAIL:-0}" = 1 ]; then
+      echo 'Mock transport failure' >&2
+      exit 255
+    fi
+    cmd=${!#}; node -r "$MOCK_FS" - "${cmd##* }" ;;
   *'[ -f /var/lib/marmota-tv/config.json ]'*) [ -n "${EXISTING:-}" ] ;;
   *) exit 0 ;;
 esac
@@ -76,11 +81,39 @@ absent '^scp:|mkdir|chmod|tvwebctl restart'
 
 export EXISTING='{"port":8101}' BUSY_PORT=8100
 run 0
-[ "$(head -n 2 "$TRACE" | tail -n 1)" = 'ssh:/usr/bin/node - 8100' ]
+[ "$(head -n 2 "$TRACE" | tail -n 1)" = 'ssh:/usr/bin/node - detect' ]
 grep -Fx 'curl:http://mock-tv:8101/api/caps' "$TRACE"
 absent '^scp:.*config\.json'
 
 export EXISTING='{"web":{"enabled":false},"port":8100}' BUSY_PORT=8100
 run 0
 absent '^curl:|^scp:.*config\.json'
-printf '%s\n' '4 deploy preflight scenarios passed'
+export EXISTING='{"port":8101}' BUSY_TABLE=/proc/net/tcp BUSY_PORT=8100
+printf '{broken\n' > "$tmp/server/config.mock-tv.json"
+run 0
+grep -Fx 'curl:http://mock-tv:8101/api/caps' "$TRACE"
+absent 'config\.json'
+
+export PORT=8188
+run 0
+grep -Fx 'curl:http://mock-tv:8188/api/caps' "$TRACE"
+grep -Fx 'open  http://mock-tv:8188/' "$tmp/stdout"
+grep -Fx 'verifying ...' "$tmp/stdout"
+unset PORT
+export BUSY_PORT=8101
+run 1
+grep -Fx 'Dashboard port 8101 is already in use; nothing was changed.' "$tmp/stderr"
+absent '^scp:|mkdir|chmod|tvwebctl restart|^curl:'
+
+export CHECK_FAIL=1
+run 255
+grep -Fx 'Mock transport failure' "$tmp/stderr"
+absent '^scp:|mkdir|chmod|tvwebctl restart|^curl:'
+unset CHECK_FAIL
+
+printf '{"port":8100}\n' > "$tmp/server/config.mock-tv.json"
+export EXISTING='' BUSY_PORT=8090
+run 0
+grep -Fx 'ssh:umask 077; set -C; cat > /var/lib/marmota-tv/config.json' "$TRACE"
+grep -Fx 'curl:http://mock-tv:8100/api/caps' "$TRACE"
+printf '%s\n' '9 deploy preflight scenarios passed'
