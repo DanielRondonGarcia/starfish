@@ -65,8 +65,8 @@ telnet.
 **Do not turn telnet off before step 5.** If SSH does not come up you will have
 no root access, and recovery means re-rooting the TV.
 
-`deploy.sh` prefers SSH and falls back to telnet automatically, so it keeps
-working throughout. `--telnet` forces the old path if you need it.
+`deploy.sh` works only over SSH with a key; it has no telnet fallback, so
+complete these steps before installing.
 
 ---
 

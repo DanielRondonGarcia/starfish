@@ -248,15 +248,11 @@ Include your model, webOS version and
 
 ## 1. Access
 
-`deploy.sh` needs a root shell on the TV. It uses **SSH** when key-based login
-works and falls back to the Homebrew Channel's **telnet** otherwise, so you do
-not have to change anything to get started.
+`deploy.sh` needs root SSH with key-based login. There is no telnet fallback.
 
-* **Already using SSH keys with your TV?** Nothing to do. Skip to step 2.
-* **Freshly rooted, telnet only?** That works too. Skip to step 2.
-* **Want to move to SSH?** Recommended, and it takes about five minutes:
+* **Already using SSH keys with the TV?** Skip to step 2.
+* **Telnet only?** Move to SSH first, about five minutes:
   see [Moving from telnet to SSH](docs/SECURITY.md#moving-from-telnet-to-ssh).
-  You can do it before or after installing; `deploy.sh` works either side.
 
 Worth knowing whichever you choose: a rooted TV's telnet is an
 **unauthenticated root shell on port 23**. Anyone on your network gets
