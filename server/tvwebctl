@@ -18,6 +18,11 @@ BEAT=/var/run/tvweb.beat
 # a watchdog whose evidence is erased by its own restart is no use.
 RESTARTS=/var/lib/tvweb/tvweb.restarts
 NODE=/usr/bin/node
+
+# SAM-era defaults give an unlimited core size with core_pattern "core", so a
+# crash would leave a 160-290 MB dump in the install directory. Inherited by
+# the server and the watchdog.
+ulimit -c 0 2>/dev/null
 SELF=$(readlink -f "$0" 2>/dev/null || echo /var/lib/tvweb/tvwebctl)
 
 # How long the heartbeat may go unwritten before the server is considered
@@ -40,6 +45,12 @@ start_app() {
   [ -x "$NODE" ] || { echo "node not found at $NODE"; exit 1; }
   [ -f "$APP" ]  || { echo "not installed: $APP"; exit 1; }
   chmod 600 /var/lib/tvweb/config.json 2>/dev/null
+  # Keep the current and the previous run's log, nothing older.
+  [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
+  # The restart record is appended forever otherwise; the last 50 suffice.
+  if [ -f "$RESTARTS" ] && [ "$(wc -l < "$RESTARTS")" -gt 100 ]; then
+    tail -50 "$RESTARTS" > "$RESTARTS.tmp" && mv -f "$RESTARTS.tmp" "$RESTARTS"
+  fi
   # -b detaches and -m writes the pidfile, so the process survives the ssh
   # session closing. `setsid ... &` alone does not.
   start-stop-daemon -S -b -m -p "$PIDFILE" -x /bin/sh -- -c "exec $NODE $APP >$LOG 2>&1"

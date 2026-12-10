@@ -17,10 +17,10 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin:$PATH
 # Hold down the LG daemons switched off in the dashboard. Done in the delayed
 # block below, after upstart has had its go at starting them.
 
-# Restore adblock bind-mount if enabled
-if [ -f /var/lib/tvweb/adblock_enabled ] && [ -f /var/lib/tvweb/adblock_hosts ]; then
-  mount --bind /var/lib/tvweb/adblock_hosts /etc/hosts 2>/dev/null || true
-fi
+ulimit -c 0 2>/dev/null
+
+# /etc/hosts is not touched here: the server remounts its ad-block only when
+# features.hostsAdblock is still enabled, since another tool may own it.
 
 # Detach fully so upstart/webosbrew startup is never held up by this.
 # Prefer tvwebctl: it starts the watchdog alongside the server. The direct
