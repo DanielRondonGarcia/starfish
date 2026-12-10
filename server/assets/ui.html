@@ -1092,7 +1092,10 @@ const q = id => document.getElementById(id);
 })();
 const api = p => p + (K ? (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(K) : '');
 const mb = k => (k / 1024).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const esc = t => String(t).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const esc = t => String(t).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+/* A value placed inside an inline handler's quoted JS string: JSON-quote it
+   for the script, then HTML-escape that for the attribute. */
+const jsArg = t => esc(JSON.stringify(String(t)));
 const hrs = h => h == null ? '—' : (h >= 100 ? Math.round(h).toLocaleString() : h.toFixed(1));
 /* Binary steps labelled kB/MB/GB, matching mb() above and the rest of the
    dashboard. Three significant figures at most: a lifetime byte counter is
@@ -1196,7 +1199,7 @@ function renderApps(currentAppId) {
     const clean = cleanAppTitle(a.title, a.id);
     const btnId = 'app_' + a.id.replace(/[^a-zA-Z0-9_-]/g, '_');
     const isCur = currentAppId && (a.id === currentAppId || a.id === ('com.webos.app.' + currentAppId));
-    return `<button id="${btnId}" class="${isCur ? 'on' : ''}" title="${esc(a.title)}" onclick="c('launchApp','${esc(a.id)}')">${esc(clean)}</button>`;
+    return `<button id="${btnId}" class="${isCur ? 'on' : ''}" title="${esc(a.title)}" onclick="c('launchApp',${jsArg(a.id)})">${esc(clean)}</button>`;
   }).join('');
 }
 
@@ -1474,7 +1477,7 @@ async function tick() {
 
     if (d.inputs && !q('inputs').dataset.built) {
       q('inputs').innerHTML = Object.keys(d.inputs).map(k =>
-        `<button id="in_${k}" onclick="c('input','${k}')">${d.inputs[k]}</button>`).join('') +
+        `<button id="in_${esc(k)}" onclick="c('input',${jsArg(k)})">${esc(d.inputs[k])}</button>`).join('') +
         `<button id="in_livetv" onclick="c('input','livetv')">Live TV</button>`;
       q('inputs').dataset.built = '1';
     }
@@ -1543,7 +1546,7 @@ async function tick() {
       if (box && box.dataset.sig !== sig) {
         box.dataset.sig = sig;
         box.innerHTML = modes.map(m =>
-          `<button id="pm_${m.value}" onclick="c('pictureMode','${m.value}')">${esc(m.label)}</button>`
+          `<button id="pm_${esc(m.value)}" onclick="c('pictureMode',${jsArg(m.value)})">${esc(m.label)}</button>`
         ).join('');
       }
       if (box) {
@@ -1852,7 +1855,7 @@ async function loadPrivacy() {
       if (btn) btn.classList.toggle('on', m === mode);
     }
   } catch (e) {
-    q('pv-live').innerHTML = '<div class="d">Could not load privacy information &mdash; ' + e.message + '</div>';
+    q('pv-live').innerHTML = '<div class="d">Could not load privacy information &mdash; ' + esc(e.message) + '</div>';
   }
 }
 
@@ -1947,7 +1950,7 @@ async function loadHdmi() {
              `</div>`;
     }).join('');
   } catch (e) {
-    q('hdmi-grid').innerHTML = `<div class="sub">Could not read HDMI state — ${e.message}</div>`;
+    q('hdmi-grid').innerHTML = `<div class="sub">Could not read HDMI state — ${esc(e.message)}</div>`;
   }
 }
 
@@ -1967,11 +1970,11 @@ async function loadProcesses() {
     q('proc-cur').textContent =
       `${d.count} running · ${d.totalMb.toLocaleString()} MB resident`;
     q('proc-list').innerHTML = d.top.map(p =>
-      `<div class="proc"><div class="p-name">${p.name}</div>` +
+      `<div class="proc"><div class="p-name">${esc(p.name)}</div>` +
       `<div class="p-mb">${p.mb.toFixed(1)} MB</div></div>`).join('');
   } catch (e) {
     q('proc-list').innerHTML =
-      `<div class="sub">Could not read the process list — ${e.message}</div>`;
+      `<div class="sub">Could not read the process list — ${esc(e.message)}</div>`;
   }
 }
 
@@ -1991,12 +1994,12 @@ async function loadCpu() {
     q('cpu-cur').textContent = `${d.busy.toFixed(1)}% busy · ${d.active} active`;
     q('cpu-list').innerHTML = d.top.length
       ? d.top.map(p =>
-          `<div class="proc"><div class="p-name">${p.name}</div>` +
+          `<div class="proc"><div class="p-name">${esc(p.name)}</div>` +
           `<div class="p-mb">${p.pct.toFixed(1)}%</div></div>`).join('')
       : '<div class="sub">Nothing used any CPU over the sample.</div>';
   } catch (e) {
     q('cpu-list').innerHTML =
-      `<div class="sub">Could not measure CPU usage — ${e.message}</div>`;
+      `<div class="sub">Could not measure CPU usage — ${esc(e.message)}</div>`;
   } finally {
     cpuInFlight = false;
   }
