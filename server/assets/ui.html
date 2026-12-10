@@ -1050,7 +1050,17 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
 </footer>
 
 <script>
-const K = new URLSearchParams(location.search).get('k') || '';
+/* The token arrives once as ?k= and is then kept in this tab's session
+   storage and dropped from the address bar, so it stays out of history. */
+const K = (() => {
+  const u = new URL(location.href), k = u.searchParams.get('k');
+  if (k) {
+    sessionStorage.setItem('marmota-k', k);
+    u.searchParams.delete('k');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }
+  return k || sessionStorage.getItem('marmota-k') || '';
+})();
 const q = id => document.getElementById(id);
 
 // ---- theme toggle (light / dark) ----
@@ -1627,6 +1637,18 @@ function pw(a) {
 }
 
 fetch(api('/api/caps')).then(r => r.json()).then(cp => {
+  /* Read-only mode: the server refuses every control, so the buttons say so
+     instead of failing one by one. */
+  if (!cp.allowControl) {
+    q('tab-control').querySelectorAll('button, input, select').forEach(el => { el.disabled = true; });
+    const note = document.createElement('div');
+    note.className = 'sub';
+    note.textContent = 'Read-only mode: controls need allowControl and a token in config.json.';
+    q('tab-control').prepend(note);
+  }
+  if (!cp.hostsAdblock) {
+    ['ab-off', 'ab-ads', 'ab-full'].forEach(id => { if (q(id)) q(id).disabled = true; });
+  }
   if (!cp.allowPower) {
     q('poff').disabled = q('prb').disabled = true;
     q('pwnote').textContent = 'Disabled in config (allowPower: false).';

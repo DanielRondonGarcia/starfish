@@ -39,18 +39,29 @@ var CONFIG = {
   port: 8080,           // dashboard port
   host: '0.0.0.0',      // '127.0.0.1' to keep it TV-local only
 
-  // Anyone who can reach this port can use the controls below.
-  allowControl: true,   // volume, screen off/on, input switching, toast
+  // Read-only by default: the dashboard and MQTT bridge monitor only. Controls
+  // (volume, screen, input, apps, toast) need allowControl AND a token; over
+  // HTTP a control request without the token is refused.
+  allowControl: false,
 
-  // Power off / reboot ship DISABLED, because there is no authentication
-  // unless `token` is set and a fresh install should not expose "turn the TV
-  // off" to the whole network. Enable in your own config.json:
-  //     { "allowPower": true }
+  // Panel protections (GSR/TPC, screen shift, logo dimming, Pixel Refresher
+  // scheduling), the service menu, consent flags and the /etc/hosts ad-block.
+  // Separate from allowControl because a mistake here wears the panel or
+  // changes factory state. Never reachable over MQTT.
+  allowAdmin: false,
+
+  // Power off / reboot.
   allowPower: false,
 
-  // Optional shared secret. If non-empty, every /api/ request must carry
-  // ?k=<token>. Keeps casual LAN devices out.
+  // Shared secret. When set, every /api/ request must carry it, as the
+  // X-Auth-Token header or ?k=. Required for any control.
   token: '',
+
+  // Features that touch system state shared with other homebrew (CleanYourTV
+  // owns /etc/hosts on the sets this fork targets). Off until enabled.
+  features: {
+    hostsAdblock: false
+  },
 
   // Home Assistant & MQTT Integration
   mqtt: {
@@ -1229,7 +1240,7 @@ function serviceMenuState(cb) {
       // A set without the flag has nothing to unlock, not a locked menu.
       lockable: flag !== null,
       locked: (flag === null) ? null : (flag === true),
-      writable: CONFIG.allowControl
+      writable: adminEnabled()
     });
   });
 }
@@ -2662,7 +2673,7 @@ function collectPrivacy(cb) {
   var now = Date.now();
   if (cachedPrivacy && (now - lastPrivacyCheck < 20000)) return cb(cachedPrivacy);
 
-  var out = { ok: true, consent: readConsentFlags(), consentWritable: CONFIG.allowControl,
+  var out = { ok: true, consent: readConsentFlags(), consentWritable: adminEnabled(),
               consentGroups: CONSENT_GROUPS };
 
   /*
@@ -2794,6 +2805,9 @@ function clearStagedScreensaver() {
   // Older versions bind-mounted SCREENSAVER_DIR over the app and left a
   // marker behind, which the boot hook then remounted every boot. On this
   // firmware that mount only ever broke the screen saver, so drop both.
+  // Something else mounted over the app (CleanYourTV's own saver) is not ours
+  // to remove: only clean up when the old staging directory is still here.
+  if (!fs.existsSync(SCREENSAVER_DIR)) return;
   var mounted = false;
   try {
     mounted = fs.readFileSync('/proc/mounts', 'utf8')
@@ -2882,8 +2896,9 @@ var SLEEP_TIMER_VALUES = ['off', '10', '30', '60', '90', '120'];
 // getSystemSettingValues on a B8. "strong" is the strongest, not an on/off.
 var LOGO_DIMMING_VALUES = ['off', 'light', 'strong'];
 
-function doControl(action, value, cb) {
-  if (!CONFIG.allowControl) return cb({ ok: false, error: 'controls disabled in config' });
+function doControl(action, value, cb, via) {
+  var refused = controlGate(action, via || 'mqtt');
+  if (refused) return cb({ ok: false, error: refused });
 
   var origCb = cb;
   cb = function (r) {
@@ -3189,7 +3204,6 @@ function doControl(action, value, cb) {
                   TOAST_SOURCE);
 
     case 'powerOff':
-      if (!CONFIG.allowPower) return cb({ ok: false, error: 'power actions disabled (set allowPower)' });
       return luna('com.webos.service.tvpower/power/powerOff', { reason: 'remoteKey' },
                   function (r) {
                     if (r && r.returnValue) return cb({ ok: true });
@@ -3214,7 +3228,6 @@ function doControl(action, value, cb) {
      * Reply first - this process is about to go down with the system.
      */
     case 'reboot':
-      if (!CONFIG.allowPower) return cb({ ok: false, error: 'power actions disabled (set allowPower)' });
       cb({ ok: true, note: 'rebooting' });
       return setTimeout(function () {
         execFile('/bin/sh', ['-c', 'sync; /sbin/reboot'], function () {});
@@ -3473,8 +3486,54 @@ function restartSelf() {
   return false;
 }
 
-function authed(q) {
-  return !CONFIG.token || q.k === CONFIG.token;
+/* Constant-time: crypto.timingSafeEqual is missing from the Node 0.12 the
+   older sets ship. Length still leaks, which a random token makes harmless. */
+function sameSecret(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function authed(req, q) {
+  if (!CONFIG.token) return true;
+  var given = req.headers['x-auth-token'] || q.k;
+  return typeof given === 'string' && sameSecret(given, CONFIG.token);
+}
+
+function controlEnabled() { return !!(CONFIG.allowControl && CONFIG.token); }
+function adminEnabled() { return controlEnabled() && !!CONFIG.allowAdmin; }
+function powerEnabled() { return controlEnabled() && !!CONFIG.allowPower; }
+
+var ADMIN_ACTIONS = {
+  serviceMenuLock: 1, serviceMenuOpen: 1, oledProtection: 1,
+  screenShift: 1, logoDimming: 1, refresherSchedule: 1, refresherCancel: 1,
+  adblock: 1, setAdBlock: 1, toggleAdBlock: 1, consent: 1
+};
+var HOSTS_ACTIONS = { adblock: 1, setAdBlock: 1, toggleAdBlock: 1 };
+var POWER_ACTIONS = { powerOff: 1, reboot: 1 };
+
+/*
+ * The one place that decides whether an action may run. `via` is 'http' or
+ * 'mqtt': the broker authenticates its own clients, so MQTT does not need the
+ * dashboard token, but admin actions are never taken from MQTT, where a bare
+ * payload once meant "unlock the service menu".
+ */
+function controlGate(action, via) {
+  if (!CONFIG.allowControl) return 'read-only mode: controls are disabled in config';
+  if (via === 'http' && !CONFIG.token) return 'controls need a token: set "token" in config';
+  if (ADMIN_ACTIONS.hasOwnProperty(action)) {
+    if (via !== 'http') return 'admin actions are refused over MQTT';
+    if (!CONFIG.allowAdmin) return 'admin actions are disabled (set allowAdmin)';
+    if (HOSTS_ACTIONS.hasOwnProperty(action) && !(CONFIG.features && CONFIG.features.hostsAdblock)) {
+      return '/etc/hosts ad-block is disabled (set features.hostsAdblock)';
+    }
+  }
+  if (POWER_ACTIONS.hasOwnProperty(action) && !CONFIG.allowPower) {
+    return 'power actions disabled (set allowPower)';
+  }
+  return null;
 }
 
 var server = http.createServer(function (req, res) {
@@ -3526,13 +3585,14 @@ var server = http.createServer(function (req, res) {
     });
   }
 
-  if (pathname.indexOf('/api/') === 0 && !authed(u.query)) {
+  if (pathname.indexOf('/api/') === 0 && !authed(req, u.query)) {
     return send(res, 401, JSON.stringify({ ok: false, error: 'bad or missing token' }));
   }
 
   if (pathname === '/api/caps') {
     return send(res, 200, JSON.stringify({
-      ok: true, allowControl: CONFIG.allowControl, allowPower: CONFIG.allowPower
+      ok: true, allowControl: controlEnabled(), allowAdmin: adminEnabled(), allowPower: powerEnabled(),
+      hostsAdblock: adminEnabled() && !!(CONFIG.features && CONFIG.features.hostsAdblock)
     }));
   }
 
@@ -3554,7 +3614,7 @@ var server = http.createServer(function (req, res) {
           isOled: !!st.oled,
           // Whether this set has the service the service menu goes through.
           serviceControls: oledProtControllable(),
-          writable: CONFIG.allowControl,
+          writable: adminEnabled(),
           /*
            * null where the set says nothing. Without the service, all there is
            * are the marker files, and a set that writes none of them - a B8
@@ -3598,11 +3658,10 @@ var server = http.createServer(function (req, res) {
   }
 
   if (pathname === '/api/settings' && req.method === 'GET') {
-    if (!authed(u.query)) return send(res, 401, JSON.stringify({ ok: false, error: 'unauthorized' }));
     var mc = CONFIG.mqtt || {};
     return send(res, 200, JSON.stringify({
       ok: true,
-      writable: CONFIG.allowControl,
+      writable: controlEnabled(),
       configFile: CONFIG_FILE,
       mqtt: {
         enabled: !!mc.enabled,
@@ -3635,10 +3694,8 @@ var server = http.createServer(function (req, res) {
   }
 
   if (pathname === '/api/settings' && req.method === 'POST') {
-    if (!authed(u.query)) return send(res, 401, JSON.stringify({ ok: false, error: 'unauthorized' }));
-    if (!CONFIG.allowControl) {
-      return send(res, 403, JSON.stringify({ ok: false, error: 'controls disabled in config' }));
-    }
+    var sgate = controlGate('settings', 'http');
+    if (sgate) return send(res, 403, JSON.stringify({ ok: false, error: sgate }));
     var sctype = String(req.headers['content-type'] || '').toLowerCase();
     if (sctype.indexOf('application/json') !== 0) {
       return send(res, 415, JSON.stringify({ ok: false, error: 'Content-Type must be application/json' }));
@@ -3681,12 +3738,11 @@ var server = http.createServer(function (req, res) {
 
   if (pathname === '/api/control' && req.method === 'POST') {
     /*
-     * CSRF guard. Responses carry Access-Control-Allow-Origin:*, and a POST
-     * with a "simple" content type (text/plain, form-urlencoded) is sent by a
-     * browser WITHOUT a CORS preflight - so any web page the user visits could
-     * otherwise drive this TV. Requiring application/json forces a preflight,
-     * which this server never approves, and rejecting cross-site Origins
-     * closes the gap for anything that does slip through.
+     * CSRF guard. A POST with a "simple" content type (text/plain,
+     * form-urlencoded) is sent by a browser without a CORS preflight.
+     * Requiring application/json forces a preflight, which this server never
+     * approves, and rejecting cross-site Origins closes the gap for anything
+     * that does slip through.
      */
     var ctype = String(req.headers['content-type'] || '').toLowerCase();
     if (ctype.indexOf('application/json') !== 0) {
@@ -3710,7 +3766,9 @@ var server = http.createServer(function (req, res) {
     req.on('end', function () {
       var j = {};
       try { j = JSON.parse(body); } catch (e) {}
-      doControl(j.action, j.value, function (r) { send(res, 200, JSON.stringify(r)); });
+      var gate = controlGate(j.action, 'http');
+      if (gate) return send(res, 403, JSON.stringify({ ok: false, error: gate }));
+      doControl(j.action, j.value, function (r) { send(res, 200, JSON.stringify(r)); }, 'http');
     });
     return;
   }
@@ -3733,6 +3791,9 @@ if (!webEnabled && !mqttEnabled) {
 }
 
 (function checkBootAdBlock() {
+  // Remounting over /etc/hosts at startup is only done when the feature is
+  // still enabled: another tool (CleanYourTV) may own that mount now.
+  if (!(CONFIG.features && CONFIG.features.hostsAdblock)) return;
   try {
     if (fs.existsSync(ADBLOCK_FLAG_FILE) && !isAdBlockActive() && fs.existsSync(ADBLOCK_HOSTS_FILE)) {
       execFile('/bin/mount', ['--bind', ADBLOCK_HOSTS_FILE, '/etc/hosts'], { timeout: 3000 }, function (err) {
@@ -3747,11 +3808,15 @@ if (!webEnabled && !mqttEnabled) {
   } catch (e) {}
 })();
 
+if (CONFIG.allowControl && !CONFIG.token) {
+  console.error('warning: allowControl is set but controls need a token - read-only until "token" is set');
+}
+
 if (webEnabled) {
   server.listen(CONFIG.port, CONFIG.host, function () {
     console.log('tvweb listening on ' + CONFIG.host + ':' + CONFIG.port +
-                '  control=' + CONFIG.allowControl + '  power=' + CONFIG.allowPower +
-                '  auth=' + (CONFIG.token ? 'token' : 'none'));
+                '  control=' + controlEnabled() + '  admin=' + adminEnabled() +
+                '  power=' + powerEnabled() + '  auth=' + (CONFIG.token ? 'token' : 'none'));
     detectOled(function () {});   // resolve and log panel type up front
   detectLogoLight(function () {});
   });
@@ -4846,7 +4911,7 @@ function setupHomeAssistant() {
       }
     ];
 
-    if (CONFIG.allowPower) {
+    if (CONFIG.allowControl && CONFIG.allowPower) {
       entities.push({
         type: 'button', id: 'restart',
         payload: {
@@ -4891,6 +4956,23 @@ function setupHomeAssistant() {
       oled_screen_shift: 1, oled_logo_dimming: 1,
       pixel_refresher_schedule: 1
     };
+
+    /*
+     * Controls the bridge would refuse are not offered to Home Assistant: in
+     * read-only mode every command entity, and admin actions always, since
+     * those are never taken from MQTT. Their retained configs are cleared so
+     * an upgrade does not leave dead switches behind.
+     */
+    var keptCmd = [];
+    for (var ki = 0; ki < entities.length; ki++) {
+      var ct = entities[ki].payload && entities[ki].payload.command_topic;
+      var act = ct ? ct.substring(ct.lastIndexOf('/') + 1) : null;
+      if (act === 'refresher') act = 'refresherSchedule';
+      if (ct && (!CONFIG.allowControl || ADMIN_ACTIONS.hasOwnProperty(act))) {
+        mqttClient.publish(discPfx + '/' + entities[ki].type + '/' + devId + '/' + entities[ki].id + '/config', '', true);
+      } else { keptCmd.push(entities[ki]); }
+    }
+    entities = keptCmd;
 
     /*
      * Withhold remote battery entity if Magic Remote info is absent (e.g. set only uses IR).
@@ -5251,7 +5333,8 @@ function setupHomeAssistant() {
 
     if (action === 'refresher') {
       var sch = (val.toLowerCase() === 'schedule' || val.toLowerCase() === 'on');
-      doControl(sch ? 'refresherSchedule' : 'refresherCancel', null, function() {
+      doControl(sch ? 'refresherSchedule' : 'refresherCancel', null, function(r) {
+        if (r && !r.ok) console.log('mqtt: refresher refused: ' + r.error);
         setTimeout(publishTelemetry, 400);
       });
       return;

@@ -1,0 +1,208 @@
+/*
+ * Black-box tests for the HTTP API's access gates. Each case starts tvweb.js
+ * with its own config on a free port and talks to it over HTTP, so they hold
+ * on any machine with node: off the TV every Luna call simply fails, which is
+ * enough to tell a refused request from an attempted one.
+ *
+ * Run: node tests/http.test.js
+ */
+var assert = require('assert');
+var http = require('http');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var spawn = require('child_process').spawn;
+
+var SERVER = path.join(__dirname, '..', 'server', 'tvweb.js');
+var nextPort = 18900 + Math.floor(Math.random() * 500);
+
+function start(conf, cb) {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'marmota-'));
+  var file = path.join(dir, 'config.json');
+  conf.port = nextPort++;
+  conf.host = '127.0.0.1';
+  fs.writeFileSync(file, JSON.stringify(conf));
+  var child = spawn(process.execPath, [SERVER, '--config', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+  var log = '', done = false;
+  function onData(d) {
+    log += d;
+    if (!done && log.indexOf('listening on') !== -1) {
+      done = true;
+      cb({ port: conf.port, log: function () { return log; }, dir: dir, stop: function () { child.kill(); } });
+    }
+  }
+  child.stdout.on('data', onData);
+  child.stderr.on('data', onData);
+  child.on('exit', function () {
+    if (!done) { done = true; throw new Error('server exited before listening:\n' + log); }
+  });
+}
+
+function req(port, method, p, body, headers, cb) {
+  var h = headers || {};
+  var data = body === undefined ? null : JSON.stringify(body);
+  if (data !== null && !h['Content-Type']) h['Content-Type'] = 'application/json';
+  var r = http.request({ host: '127.0.0.1', port: port, method: method, path: p, headers: h }, function (res) {
+    var out = '';
+    res.on('data', function (d) { out += d; });
+    res.on('end', function () {
+      var j = null;
+      try { j = JSON.parse(out); } catch (e) {}
+      cb(res.statusCode, j, out);
+    });
+  });
+  r.on('error', function (e) { throw e; });
+  if (data !== null) r.write(data);
+  r.end();
+}
+
+var cases = [];
+function test(name, conf, fn) { cases.push({ name: name, conf: conf, fn: fn }); }
+
+test('fresh install is read-only: control refused with 403, stats readable', {}, function (s, done) {
+  req(s.port, 'GET', '/api/caps', undefined, null, function (code, j) {
+    assert.equal(code, 200);
+    assert.equal(j.allowControl, false);
+    assert.equal(j.allowAdmin, false);
+    assert.equal(j.allowPower, false);
+    req(s.port, 'POST', '/api/control', { action: 'volume', value: 5 }, null, function (code2, j2) {
+      assert.equal(code2, 403);
+      assert.equal(j2.ok, false);
+      assert.equal(j2.error, 'read-only mode: controls are disabled in config');
+      req(s.port, 'GET', '/api/stats', undefined, null, function (code3, j3) {
+        assert.equal(code3, 200);
+        assert.ok(j3 && typeof j3 === 'object');
+        done();
+      });
+    });
+  });
+});
+
+test('settings stay unwritable in read-only mode', {}, function (s, done) {
+  req(s.port, 'POST', '/api/settings', { mqtt: { enabled: false }, device: { id: 'x' } }, null, function (code, j) {
+    assert.equal(code, 403);
+    assert.equal(j.error, 'read-only mode: controls are disabled in config');
+    assert.ok(!fs.existsSync(path.join(s.dir, 'config.json.tmp')));
+    done();
+  });
+});
+
+test('allowControl without a token stays refused', { allowControl: true }, function (s, done) {
+  assert.ok(s.log().indexOf('controls need a token') !== -1, 'startup warns about the missing token');
+  req(s.port, 'GET', '/api/caps', undefined, null, function (code, j) {
+    assert.equal(j.allowControl, false);
+    req(s.port, 'POST', '/api/control', { action: 'volume', value: 5 }, null, function (code2, j2) {
+      assert.equal(code2, 403);
+      assert.equal(j2.error, 'controls need a token: set "token" in config');
+      done();
+    });
+  });
+});
+
+test('token is required, in header or query, and a wrong one is refused', { allowControl: true, token: 'sekret-123' }, function (s, done) {
+  req(s.port, 'GET', '/api/caps', undefined, null, function (c1, j1) {
+    assert.equal(c1, 401);
+    assert.equal(j1.error, 'bad or missing token');
+    req(s.port, 'GET', '/api/caps', undefined, { 'X-Auth-Token': 'sekret-12' }, function (c2) {
+      assert.equal(c2, 401);
+      req(s.port, 'GET', '/api/caps', undefined, { 'X-Auth-Token': 'sekret-123' }, function (c3, j3) {
+        assert.equal(c3, 200);
+        assert.equal(j3.allowControl, true);
+        req(s.port, 'GET', '/api/caps?k=sekret-123', undefined, null, function (c4) {
+          assert.equal(c4, 200);
+          done();
+        });
+      });
+    });
+  });
+});
+
+test('control with a valid token reaches the action', { allowControl: true, token: 't0k' }, function (s, done) {
+  req(s.port, 'POST', '/api/control', { action: 'volume', value: 5 }, { 'X-Auth-Token': 't0k' }, function (code, j) {
+    // Off the TV the Luna call fails, but it is attempted rather than refused.
+    assert.equal(code, 200);
+    assert.notEqual(j.error, 'read-only mode: controls are disabled in config');
+    done();
+  });
+});
+
+var ADMIN = [
+  ['serviceMenuLock', { locked: false }],
+  ['serviceMenuOpen', { menu: 'inStart' }],
+  ['oledProtection', { key: 'gsr', enabled: false }],
+  ['screenShift', 'off'],
+  ['logoDimming', 'off'],
+  ['refresherSchedule', null],
+  ['refresherCancel', null],
+  ['adblock', 'full'],
+  ['consent', { key: 'x', on: true }]
+];
+
+test('panel, service-menu, hosts and consent actions need allowAdmin', { allowControl: true, token: 't' }, function (s, done) {
+  var i = 0;
+  (function next() {
+    if (i === ADMIN.length) return done();
+    var a = ADMIN[i++];
+    req(s.port, 'POST', '/api/control', { action: a[0], value: a[1] }, { 'X-Auth-Token': 't' }, function (code, j) {
+      assert.equal(code, 403, a[0]);
+      assert.equal(j.error, 'admin actions are disabled (set allowAdmin)', a[0]);
+      next();
+    });
+  })();
+});
+
+test('power actions still need allowPower', { allowControl: true, allowAdmin: true, token: 't' }, function (s, done) {
+  req(s.port, 'POST', '/api/control', { action: 'reboot' }, { 'X-Auth-Token': 't' }, function (code, j) {
+    assert.equal(code, 403);
+    assert.equal(j.error, 'power actions disabled (set allowPower)');
+    done();
+  });
+});
+
+test('hosts ad-block needs features.hostsAdblock even with allowAdmin', { allowControl: true, allowAdmin: true, token: 't' }, function (s, done) {
+  req(s.port, 'POST', '/api/control', { action: 'adblock', value: 'full' }, { 'X-Auth-Token': 't' }, function (code, j) {
+    assert.equal(code, 403);
+    assert.equal(j.error, '/etc/hosts ad-block is disabled (set features.hostsAdblock)');
+    done();
+  });
+});
+
+test('cross-origin control is refused', { allowControl: true, token: 't' }, function (s, done) {
+  req(s.port, 'POST', '/api/control', { action: 'volume', value: 5 },
+      { 'X-Auth-Token': 't', Origin: 'http://evil.example' }, function (code, j) {
+    assert.equal(code, 403);
+    assert.equal(j.error, 'cross-origin request refused');
+    done();
+  });
+});
+
+test('asset traversal is refused', {}, function (s, done) {
+  req(s.port, 'GET', '/assets/..%2f..%2ftvweb.js', undefined, null, function (code) {
+    assert.equal(code, 404);
+    done();
+  });
+});
+
+var failed = 0, idx = 0;
+(function run() {
+  if (idx === cases.length) {
+    console.log((cases.length - failed) + '/' + cases.length + ' passed');
+    process.exit(failed ? 1 : 0);
+  }
+  var c = cases[idx++];
+  start(c.conf, function (s) {
+    var finished = false;
+    function finish(err) {
+      if (finished) return;
+      finished = true;
+      s.stop();
+      if (err) { failed++; console.log('FAIL ' + c.name + '\n  ' + (err.message || err)); }
+      else console.log('ok   ' + c.name);
+      run();
+    }
+    var d = require('domain').create();
+    d.on('error', finish);
+    d.run(function () { c.fn(s, function () { finish(); }); });
+    setTimeout(function () { finish(new Error('timeout')); }, 8000);
+  });
+})();
