@@ -898,7 +898,7 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
     <div>
       <div class="pv-h">Ad &amp; telemetry blocker</div>
       <div class="pv-sub">Blocks LG's ad, tracking and diagnostics servers at the TV itself,
-        by holding a blackhole list over <code>/etc/hosts</code>. Survives a reboot.</div>
+        by mounting a blocklist over <code>/etc/hosts</code>. Off by default, not restored at startup, and unavailable while another tool manages that mount.</div>
       <div class="btns" style="max-width:520px">
         <button id="ab-off" onclick="setAdBlockMode('off')">Off</button>
         <button id="ab-ads" onclick="setAdBlockMode('ads')">Ads &amp; telemetry</button>

@@ -18,6 +18,9 @@ S10 (tests): "Seguridad de endpoints." (from the minimum test list in section 14
 S11 (screen off): "pilas, si está encendido, solo que puse el apagado de pantalla, esos casos donde uno quiere escuchar pero no ver."
 S12 (AVS): "Por tanto, no deben utilizarse como mediciones instantáneas de corriente ni para calcular el consumo eléctrico."
 
+S13 (coexistence): "CleanYourTV debe continuar funcionando como launcher principal y gestor de las personalizaciones existentes."
+S14 (defaults): "Deshabilita por defecto cualquier funcionalidad de Starfish que pueda competir con CleanYourTV."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -34,6 +37,7 @@ T11 phase 3 — picture settings fallback to com.webos.settingsservice — commi
 T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, pidfiles, port 8090; never stops a /var/lib/tvweb install — commit: cb85759.
 T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4. Two timed intervals support ten-minute units on the target; see `docs/COMPATIBILITY.md`.
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
+T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

@@ -224,6 +224,29 @@ statsCase('picture settings fall back to com.webos.settingsservice', 'fixture_pi
   assert.strictEqual(stats.picture.mode_raw, 'cinema');
 });
 
+test('startup leaves foreign mounts and legacy staging alone', {
+  device: { id: 'fixture_foreign_mounts' }, features: { hostsAdblock: true }
+}, function (s, done) {
+  req(s.port, 'GET', '/api/stats', undefined, null, function (code) {
+    assert.strictEqual(code, 200);
+    assert.ok(!/unexpected mount mutation/.test(s.log()), s.log());
+    done();
+  });
+});
+
+test('opt-in hosts control refuses a foreign mount', {
+  device: { id: 'fixture_foreign_mounts' }, features: { hostsAdblock: true },
+  allowControl: true, allowAdmin: true, token: 't'
+}, function (s, done) {
+  req(s.port, 'POST', '/api/control', { action: 'adblock', value: 'full' },
+    { 'X-Auth-Token': 't' }, function (code, result) {
+      assert.strictEqual(code, 200);
+      assert.deepStrictEqual(result, { ok: false, error: '/etc/hosts is managed by another mount or ownership is unknown' });
+      assert.ok(!/unexpected mount mutation/.test(s.log()), s.log());
+      done();
+    });
+});
+
 var failed = 0, idx = 0;
 (function run() {
   if (idx === cases.length) {

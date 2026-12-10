@@ -17,7 +17,9 @@ as `?k=` (the dashboard then keeps it in session storage and removes it from
 the address bar). With a token set, every `/api/` request needs it.
 
 On sets where CleanYourTV owns `/etc/hosts`, leave `features.hostsAdblock`
-off: enabling it bind-mounts over that file.
+off. Marmota never restores a hosts bind mount at startup and refuses a manual
+change when the mount is foreign, stacked or unknown. Legacy service and
+screensaver files are not replayed or cleaned up on startup.
 
 This server has **no authentication by default**, and binds to `0.0.0.0` so it
 is reachable from anywhere on your network. Anyone who can reach the port can

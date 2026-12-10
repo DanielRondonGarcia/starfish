@@ -2,10 +2,15 @@ var fs = require('fs');
 var cp = require('child_process');
 var execFile = cp.execFile;
 var readFileSync = fs.readFileSync;
+var existsSync = fs.existsSync;
 var fixture = process.env.TV_FIXTURE || '';
 var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver' };
 if (fixture.indexOf('fixture_') === 0) {
   cp.execFile = function (file, args, options, cb) {
+    if (fixture === 'fixture_foreign_mounts' && /^\/bin\/(mount|umount|rm)$/.test(file)) {
+      console.log('unexpected mount mutation: ' + file);
+      return process.nextTick(function () { cb(null, ''); });
+    }
     if (file !== '/usr/bin/luna-send') return execFile.apply(this, arguments);
     var power = args.indexOf('luna://com.webos.service.tvpower/power/getPowerState') >= 0;
     var response = power && states[fixture] ? { returnValue: true, state: states[fixture] } :
@@ -28,7 +33,18 @@ if (fixture.indexOf('fixture_') === 0) {
     }
     process.nextTick(function () { cb(null, JSON.stringify(response)); });
   };
+  fs.existsSync = function (file) {
+    if (fixture === 'fixture_foreign_mounts' &&
+        /^\/var\/lib\/marmota-tv\/(adblock_enabled|adblock_hosts|screensaver)$/.test(file)) return true;
+    return existsSync.apply(this, arguments);
+  };
   fs.readFileSync = function (file) {
+    if (fixture === 'fixture_foreign_mounts') {
+      if (file === '/etc/hosts') return '127.0.0.1 localhost';
+      if (file === '/proc/mounts') return 'tmpfs /etc/hosts tmpfs rw 0 0\n' +
+        'tmpfs /usr/palm/applications/com.webos.app.screensaver tmpfs rw 0 0\n';
+      if (file === '/proc/self/mountinfo') return '34 1 0:20 / /etc/hosts rw - tmpfs tmpfs rw\n';
+    }
     if (file === '/proc/lg/pm/status') {
       return 'cpuavs_current(mA): 71\ncoreavs_current(mA): 177\n';
     }

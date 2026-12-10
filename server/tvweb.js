@@ -980,8 +980,32 @@ function isAdBlockActive() {
   }
 }
 
+/* Marker text is not mount ownership: another manager can copy the table. */
+function hostsMountOwner() {
+  var info = rd('/proc/self/mountinfo');
+  if (!info) return 'unknown';
+  var lines = info.split('\n'), mounts = 0;
+  for (var i = 0; i < lines.length; i++) {
+    var fields = lines[i].split(' ');
+    if (fields.length < 10 || fields.indexOf('-') < 6) return 'unknown';
+    if (fields[4] === '/etc/hosts') mounts++;
+  }
+  if (!mounts) return 'unmounted';
+  if (mounts !== 1) return 'foreign';
+  try {
+    var source = fs.lstatSync(ADBLOCK_HOSTS_FILE), target = fs.lstatSync('/etc/hosts');
+    if (source.isFile() && target.isFile() && source.ino &&
+        source.dev === target.dev && source.ino === target.ino) return 'marmota';
+  } catch (e) {}
+  return 'foreign';
+}
+
 function setAdBlock(mode, cb) {
-  var active = isAdBlockActive();
+  var owner = hostsMountOwner();
+  if (owner !== 'marmota' && owner !== 'unmounted') {
+    return cb({ ok: false, error: '/etc/hosts is managed by another mount or ownership is unknown' });
+  }
+  var active = owner === 'marmota';
   if (mode !== 'off') {
     var list = adBlockList(mode);
     var lines = [
@@ -1019,8 +1043,7 @@ function setAdBlock(mode, cb) {
     }
     /*
      * Our table is already the live one, so rewriting it in place is the whole
-     * change and the tier switches without a remount. Anything else mounted
-     * there belongs to someone else, and a bind mount stacks on top of it.
+     * change and the tier switches without a remount.
      */
     if (active) {
       cachedAdBlockActive = null;
@@ -2819,58 +2842,8 @@ var hasMediaState = false;
  *    across cold boots.
  *
  * So the screen saver here is LG's, the trigger and dismiss controls below
- * still work on it, and anything staged by an older version is removed.
+ * still work on it. Staged files and app mounts are left untouched.
  */
-var SCREENSAVER_APP_DIR = '/usr/palm/applications/com.webos.app.screensaver';
-var SCREENSAVER_DIR = '/var/lib/marmota-tv/screensaver';
-
-function clearStagedScreensaver() {
-  // Older versions bind-mounted SCREENSAVER_DIR over the app and left a
-  // marker behind, which the boot hook then remounted every boot. On this
-  // firmware that mount only ever broke the screen saver, so drop both.
-  // Something else mounted over the app (CleanYourTV's own saver) is not ours
-  // to remove: only clean up when the old staging directory is still here.
-  if (!fs.existsSync(SCREENSAVER_DIR)) return;
-  var mounted = false;
-  try {
-    mounted = fs.readFileSync('/proc/mounts', 'utf8')
-      .indexOf(' ' + SCREENSAVER_APP_DIR + ' ') !== -1;
-  } catch (e) {}
-  if (mounted) {
-    execFile('/bin/umount', ['-l', SCREENSAVER_APP_DIR], { timeout: 4000 }, function (err) {
-      console.log('screensaver: removed a stale replacement mount' + (err ? ' (failed: ' + err.message + ')' : ''));
-    });
-  }
-  try {
-    if (fs.existsSync(SCREENSAVER_DIR)) {
-      execFile('/bin/rm', ['-rf', SCREENSAVER_DIR], { timeout: 4000 }, function () {});
-      console.log('screensaver: discarded the staged replacement in ' + SCREENSAVER_DIR);
-    }
-  } catch (e) {}
-}
-
-function restartScreensaverApp(cb) {
-  luna('com.webos.service.tvpower/power/getPowerState', {}, function (pw) {
-    if (!isScreenSaver(mapPowerState(pw && pw.state))) {
-      // Nothing drawing, so nothing is mid-handshake and the app - idle or
-      // absent - can be closed so the next launch reads the new QML.
-      return luna('com.webos.applicationManager/closeByAppId',
-                  { id: 'com.webos.app.screensaver' }, function () { cb(); });
-    }
-    injectKey(KEY_BACK, function () {
-      setTimeout(function () {
-        luna('com.webos.applicationManager/closeByAppId', { id: 'com.webos.app.screensaver' }, function () {
-          // It was on screen when the swap happened, so put the new one up in
-          // its place rather than leaving the set on whatever was behind it.
-          setTimeout(function () {
-            luna('com.webos.service.tvpower/power/turnOnScreenSaver', {}, function () { cb(); });
-          }, 1500);
-        });
-      }, 1500);
-    });
-  });
-}
-
 /*
  * Front-panel lights. The "option" settings category carries standByLight,
  * logoLight and powerOnLight on every set, whether or not the hardware is
@@ -3812,24 +3785,6 @@ if (!webEnabled && !mqttEnabled) {
   console.error('enable one of them in config.json.');
   process.exit(1);
 }
-
-(function checkBootAdBlock() {
-  // Remounting over /etc/hosts at startup is only done when the feature is
-  // still enabled: another tool (CleanYourTV) may own that mount now.
-  if (!(CONFIG.features && CONFIG.features.hostsAdblock)) return;
-  try {
-    if (fs.existsSync(ADBLOCK_FLAG_FILE) && !isAdBlockActive() && fs.existsSync(ADBLOCK_HOSTS_FILE)) {
-      execFile('/bin/mount', ['--bind', ADBLOCK_HOSTS_FILE, '/etc/hosts'], { timeout: 3000 }, function (err) {
-        // The isAdBlockActive() above cached "not mounted" moments ago, and
-        // that answer is good for 30s - long enough to report the sinkhole off
-        // on every boot it restores.
-        cachedAdBlockActive = null;
-        cachedPrivacy = null;
-        if (!err) console.log('adblock: restored /etc/hosts bind-mount from previous boot');
-      });
-    }
-  } catch (e) {}
-})();
 
 if (CONFIG.allowControl && !CONFIG.token) {
   console.error('warning: allowControl is set but controls need a token - read-only until "token" is set');
@@ -5404,8 +5359,6 @@ function heartbeat() {
 
 heartbeat();
 setInterval(heartbeat, 20000);
-
-clearStagedScreensaver();
 
 detectDeviceInfo(function() {
   setupHomeAssistant();
