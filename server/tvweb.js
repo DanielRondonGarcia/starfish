@@ -1407,6 +1407,7 @@ function refreshOledStats(picSettings, pState, cb) {
   if (!REFRESHER_INTERVAL_HOURS || REFRESHER_INTERVAL_HOURS <= 0) REFRESHER_INTERVAL_HOURS = 2000;
 
   function finishOledStats(usageUnits, lastCompUnits, dispRes) {
+    var rawUsageUnits = usageUnits;
     var rawStatus = (dispRes && dispRes.status) ? dispRes.status : 'schedule';
     var statusStr = 'Idle';
     if (rawStatus === 'cancel_schedule') statusStr = 'Scheduled';
@@ -1463,6 +1464,12 @@ function refreshOledStats(picSettings, pState, cb) {
     cachedOled = {
       panel_hours: panelHours,
       panel_hours_exact: panelHoursExact,
+      // The counter as the set reports it, next to the hours derived from it
+      // assuming ten-minute units; the assumption is checked against uptime
+      // drift rather than taken from the service name. Null when the value was
+      // rebuilt from the Off-RS file instead of read from the set.
+      panel_usage_raw: rawUsageUnits,
+      panel_usage_unit_minutes: 10,
       last_compensation_hours: lastCompHours,
       hours_since_comp: hoursSinceComp,
       hours_until_comp: hoursUntilComp,
