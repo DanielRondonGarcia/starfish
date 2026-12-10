@@ -10,6 +10,22 @@ if (fixture.indexOf('fixture_') === 0) {
     var power = args.indexOf('luna://com.webos.service.tvpower/power/getPowerState') >= 0;
     var response = power && states[fixture] ? { returnValue: true, state: states[fixture] } :
       { returnValue: false, state: 'Active' };
+    if (fixture === 'fixture_picture_primary' || fixture === 'fixture_picture_fallback') {
+      var primary = args.indexOf('luna://com.webos.service.settings/getSystemSettings');
+      var alternate = args.indexOf('luna://com.webos.settingsservice/getSystemSettings');
+      var payload = JSON.parse(args[args.length - 1]);
+      if (payload.category === 'picture' && (primary >= 0 || alternate >= 0)) {
+        if (primary >= 0 && fixture === 'fixture_picture_fallback') {
+          response = { returnValue: false, settings: { backlight: '5' } };
+        } else {
+          response = {
+            returnValue: true,
+            dimension: { dynamicRange: 'sdr' },
+            settings: { pictureMode: 'cinema', backlight: primary >= 0 ? '70' : '80', energySaving: 'auto' }
+          };
+        }
+      }
+    }
     process.nextTick(function () { cb(null, JSON.stringify(response)); });
   };
   fs.readFileSync = function (file) {

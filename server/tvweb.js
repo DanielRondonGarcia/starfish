@@ -1778,51 +1778,17 @@ function collectStats(cb) {
           lunaCached('com.webos.service.settings/getSystemSettings',
             { category: 'picture', keys: ['backlight', 'pictureMode', 'energySaving', 'screenShift', 'logoLuminanceAdjust'] },
             10000, function (pic) {
-              if (pic && pic.settings) {
-                var rawDr = (pic.dimension && pic.dimension.dynamicRange) ? pic.dimension.dynamicRange : 'sdr';
-                out.picture = {
-                  dynamicRange: formatDynamicRange(rawDr),
-                  mode: formatPicMode(pic.settings.pictureMode),
-                  mode_raw: pic.settings.pictureMode || 'standard',
-                  backlight: num(pic.settings.backlight, 50),
-                  energySaving: pic.settings.energySaving || 'off',
-                  screenShift: pic.settings.screenShift || 'off',
-                  logoLuminanceAdjust: pic.settings.logoLuminanceAdjust || 'off',
-                  modes: []
-                };
+              if (!applyPicture(pic, out)) {
+                /* webOS 26 answers com.webos.settingsservice where the older
+                   service may not. Only a reply without settings falls through;
+                   a failed read is retried on the next collection. */
+                return luna('com.webos.settingsservice/getSystemSettings',
+                  { category: 'picture', keys: ['backlight', 'pictureMode', 'energySaving', 'screenShift', 'logoLuminanceAdjust'] },
+                  function (alt) { applyPicture(alt, out); finishStats(out, flushStats); });
               }
-              pictureModes(function (modes) {
-              if (out.picture) out.picture.modes = modes;
-              refreshInstalledApps(function (apps) {
-                out.apps = apps || [];
-                out.privacy = {
-                  adblock: {
-                    enabled: isAdBlockActive(),
-                    count: ADBLOCK_DOMAINS.length
-                  }
-                };
-                detectOled(function (oledPanel) {
-                  /* webOS 3.x exposes no thermal sensor at all: the file simply
-                     does not exist, /sys/class/thermal is empty and there is no
-                     hwmon. That is different from the ~80s post-boot window where
-                     the file exists but reads 0, so report it as a capability and
-                     let the UI say "none" rather than imply a pending reading. */
-                  out.capabilities = { oled: oledPanel, thermal: THERMAL_PRESENT,
-                                       emmcWear: EMMC_WEAR_PRESENT };
-                  if (!oledPanel) {
-                    out.oled = null;
-                    return flushStats(out);
-                  }
-                  refreshOledStats((pic && pic.settings) ? pic.settings : null, out.powerState, function (oled) {
-                    out.oled = oled;
-                    flushStats(out);
-                  });
-                });
-              });
-              });
-            }
-          );
-        });
+              finishStats(out, flushStats);
+            });
+          });
         });
       }
     );
@@ -1834,6 +1800,59 @@ function collectStats(cb) {
   });   // close option settings
   });   // close time settings
   });   // close getPowerState
+}
+
+/* Fill out.picture from a getSystemSettings reply; false when it has none. */
+function applyPicture(pic, out) {
+  if (!(pic && pic.returnValue !== false && pic.settings)) return false;
+  var rawDr = (pic.dimension && pic.dimension.dynamicRange) ? pic.dimension.dynamicRange : 'sdr';
+  lastPicSettings = { screenShift: pic.settings.screenShift || 'off',
+                      logoLuminanceAdjust: pic.settings.logoLuminanceAdjust || 'off' };
+  out.picture = {
+    dynamicRange: formatDynamicRange(rawDr),
+    mode: formatPicMode(pic.settings.pictureMode),
+    mode_raw: pic.settings.pictureMode || 'standard',
+    backlight: num(pic.settings.backlight, 50),
+    energySaving: pic.settings.energySaving || 'off',
+    screenShift: lastPicSettings.screenShift,
+    logoLuminanceAdjust: lastPicSettings.logoLuminanceAdjust,
+    modes: []
+  };
+  return true;
+}
+var lastPicSettings = null;
+
+/* Second half of collectStats: runs once the picture settings are known. */
+function finishStats(out, flushStats) {
+  pictureModes(function (modes) {
+    if (out.picture) out.picture.modes = modes;
+    refreshInstalledApps(function (apps) {
+      out.apps = apps || [];
+      out.privacy = {
+        adblock: {
+          enabled: isAdBlockActive(),
+          count: ADBLOCK_DOMAINS.length
+        }
+      };
+      detectOled(function (oledPanel) {
+        /* webOS 3.x exposes no thermal sensor at all: the file simply does not
+           exist, /sys/class/thermal is empty and there is no hwmon. That is
+           different from the ~80s post-boot window where the file exists but
+           reads 0, so report it as a capability and let the UI say "none"
+           rather than imply a pending reading. */
+        out.capabilities = { oled: oledPanel, thermal: THERMAL_PRESENT,
+                             emmcWear: EMMC_WEAR_PRESENT };
+        if (!oledPanel) {
+          out.oled = null;
+          return flushStats(out);
+        }
+        refreshOledStats(lastPicSettings, out.powerState, function (oled) {
+          out.oled = oled;
+          flushStats(out);
+        });
+      });
+    });
+  });
 }
 
 // ---------------------------------------------------------------- processes

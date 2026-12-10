@@ -216,6 +216,13 @@ statsCase('AVS parameters are not reported as dynamic current', 'fixture_screen_
   assert.strictEqual(stats.power, undefined);
   assert.deepStrictEqual(stats.avs, { cpu_parameter_ma: 71, core_parameter_ma: 177 });
 });
+statsCase('picture settings come from the primary settings service', 'fixture_picture_primary', function (stats) {
+  assert.strictEqual(stats.picture.backlight, 70);
+});
+statsCase('picture settings fall back to com.webos.settingsservice', 'fixture_picture_fallback', function (stats) {
+  assert.strictEqual(stats.picture.backlight, 80);
+  assert.strictEqual(stats.picture.mode_raw, 'cinema');
+});
 
 var failed = 0, idx = 0;
 (function run() {
