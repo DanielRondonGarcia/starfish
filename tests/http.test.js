@@ -247,6 +247,15 @@ test('opt-in hosts control refuses a foreign mount', {
     });
 });
 
+test('dashboard describes diagnostics as observation only', {}, function (s, done) {
+  req(s.port, 'GET', '/', undefined, null, function (code, json, html) {
+    assert.strictEqual(code, 200);
+    assert.ok(html.indexOf('Marmota reports diagnostics status and does not stop these services at boot.') >= 0);
+    assert.ok(!/kept stopped at boot|Switching one off here keeps it off across reboots/.test(html));
+    done();
+  });
+});
+
 var failed = 0, idx = 0;
 (function run() {
   if (idx === cases.length) {

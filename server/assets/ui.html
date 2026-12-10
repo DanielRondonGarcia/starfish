@@ -1802,26 +1802,14 @@ async function loadPrivacy() {
     q('pv-daemons').innerHTML = dae.map(x => {
       const state = x.running ? 'Running' : 'Stopped';
       const cls = x.running ? 'idle' : 'good';
-      const note = x.heldDown ? ' <span class="k">&middot; kept stopped at boot</span>' : '';
-      const pill = (x.stoppable && cw)
-        ? `<button class="pill ${cls}" data-svc="${esc(x.name)}" data-next="${x.running ? '0' : '1'}">${state}</button>`
-        : `<span class="pill ${cls}">${state}</span>`;
-      return pvRow(esc(x.label), esc(x.detail) + note, pill);
+      return pvRow(esc(x.label), esc(x.detail), `<span class="pill ${cls}">${state}</span>`);
     }).join('');
     const liveOn = (d.acr && d.acr.active ? 1 : 0) + (d.acr && d.acr.capturing ? 1 : 0);
     const total = dae.length + 2;
-    /*
-     * Whether these can be switched off is a property of the firmware, not of
-     * the dashboard: webOS 9 has an initctl that lists no jobs, so the rows are
-     * read-only there and the note must not promise otherwise.
-     */
     q('pv-running-note').innerHTML =
       'A service can be running with its permission switched off &mdash; it simply has ' +
       'nothing it is allowed to send. ' +
-      (dae.some(x => x.stoppable)
-        ? 'Switching one off here keeps it off across reboots.'
-        : 'This firmware does not run them as jobs the dashboard can stop, so they are ' +
-          'read-only here.') +
+      'Marmota reports diagnostics status and does not stop these services at boot.' +
       ' LG\'s recognition and advertising services are not listed: anything that asks them a ' +
       'question starts them, this panel included.';
 
@@ -1861,15 +1849,6 @@ q('pv-consent').addEventListener('click', async (ev) => {
   btn.textContent = '...';
   const r = await c('consent', { key: btn.dataset.key, enabled: btn.dataset.next === '1' });
   if (!r || !r.ok) { btn.disabled = false; loadPrivacy(); return; }
-  loadPrivacy();
-});
-
-q('pv-daemons').addEventListener('click', async (ev) => {
-  const btn = ev.target.closest('button.pill[data-svc]');
-  if (!btn) return;
-  btn.disabled = true;
-  btn.textContent = '...';
-  await c('service', { name: btn.dataset.svc, enabled: btn.dataset.next === '1' });
   loadPrivacy();
 });
 

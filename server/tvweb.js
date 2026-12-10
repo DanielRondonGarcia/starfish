@@ -2538,9 +2538,7 @@ var PRIVACY_DAEMONS = {
 };
 
 /*
- * Held down across reboots by the boot hook, which reads this file. Only jobs
- * upstart supervises can be held down at all - the bus starts the others back
- * up the moment anything asks them a question.
+ * Legacy stopped-job records are not replayed by the boot hook.
  */
 var SERVICES_FILE = '/var/lib/marmota-tv/services_stopped';
 var SERVICE_CONTROLLABLE = { uploadd: true, rdxd: true };

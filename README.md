@@ -26,7 +26,7 @@ TV. Named after webOS's own internal codename for the platform.
    advertising identifier and whether ad tracking is limited, and every data
    agreement recorded on the set with most of them switchable from the
    dashboard. Includes an on-TV blocker for LG's ad and telemetry
-   endpoints, and a switch for the two diagnostics services that upload to LG.
+   endpoints, and diagnostics service status.
 
 3. **Reading the panel's own health.** OLED panel hours, pixel-refresher and
    compensation countdowns, SoC temperature, and the service-menu values that
