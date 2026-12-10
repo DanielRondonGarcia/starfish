@@ -4,6 +4,8 @@ Decisions: brand and on-TV paths become Marmota TV; internal code names (tvweb.j
 
 ## Specs
 
+S15 (SSH scope): "osea, por ssh ya cambie pasword y agregue una llave ssh, no hay que revisar nada alli ni modifcar nada"
+
 S1 (audit): "Documenta los resultados en `docs/AUDIT.md`." "Clasifica los hallazgos por criticidad y establece un plan de implementación."
 S2 (baseline): "Ejecuta las pruebas correspondientes después de cada fase. Distingue los resultados realmente observados de las pruebas simuladas o pendientes." "Si tienes acceso SSH al televisor, limita las verificaciones iniciales a consultas de solo lectura."
 S3 (read-only default): "Implementa un modo exclusivamente de lectura, habilitado por defecto." "Separa las funcionalidades de monitorización de las funcionalidades de control."
@@ -38,6 +40,7 @@ T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, 
 T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4. Two timed intervals support ten-minute units on the target; see `docs/COMPATIBILITY.md`.
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
+T16 S13 phase 4 — detect an occupied dashboard port before the installer copies files; use the settings that the installation will preserve or apply.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

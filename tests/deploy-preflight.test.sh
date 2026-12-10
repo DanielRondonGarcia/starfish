@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin" "$tmp/server"
+cp "$root/server/deploy.sh" "$tmp/server/"
+if [ -f "$root/server/check-install.js" ]; then cp "$root/server/check-install.js" "$tmp/server/"; fi
+export TRACE="$tmp/trace" MOCK_FS="$tmp/mock-fs.js"
+cat > "$MOCK_FS" <<'JS'
+var fs = require('fs');
+var read = fs.readFileSync;
+fs.readFileSync = function (file) {
+  if (file === '/var/lib/marmota-tv/config.json') {
+    if (process.env.EXISTING) return process.env.EXISTING;
+    var missing = new Error('fixture missing');
+    missing.code = 'ENOENT';
+    throw missing;
+  }
+  if (file === '/proc/net/tcp' || file === '/proc/net/tcp6') {
+    var rows = '  sl  local_address rem_address st\n';
+    if (process.env.BUSY_TABLE === file) {
+      rows += '   0: 00000000:' + Number(process.env.BUSY_PORT).toString(16).toUpperCase() + ' 00000000:0000 0A\n';
+    }
+    return rows;
+  }
+  return read.apply(this, arguments);
+};
+JS
+cat > "$tmp/bin/ssh" <<'SH'
+#!/usr/bin/env bash
+printf 'ssh:%s\n' "${!#}" >> "$TRACE"
+case ${!#} in
+  '/usr/bin/node - '*) cmd=${!#}; node -r "$MOCK_FS" - "${cmd##* }" ;;
+  *'[ -f /var/lib/marmota-tv/config.json ]'*) [ -n "${EXISTING:-}" ] ;;
+  *) exit 0 ;;
+esac
+SH
+cat > "$tmp/bin/scp" <<'SH'
+#!/usr/bin/env bash
+printf 'scp:%s\n' "${!#}" >> "$TRACE"
+SH
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+printf 'curl:%s\n' "${!#}" >> "$TRACE"
+SH
+chmod +x "$tmp/bin/"*
+export PATH="$tmp/bin:$PATH"
+run() {
+  : > "$TRACE"
+  local rc=0
+  bash "$tmp/server/deploy.sh" mock-tv --persist > "$tmp/stdout" 2> "$tmp/stderr" || rc=$?
+  if [ "$rc" -ne "$1" ]; then
+    printf 'expected exit %s, got %s\n' "$1" "$rc" >&2
+    grep '^' "$tmp/stdout" "$tmp/stderr" "$TRACE" >&2 || :
+    return 1
+  fi
+}
+
+absent() {
+  if grep -E "$1" "$TRACE"; then
+    echo 'Unexpected transport action' >&2
+    return 1
+  fi
+}
+
+export BUSY_TABLE=/proc/net/tcp6 BUSY_PORT=8090 EXISTING=''
+run 1
+grep -Fx 'Dashboard port 8090 is already in use; nothing was changed.' "$tmp/stderr"
+absent '^scp:|mkdir|chmod|tvwebctl restart'
+printf '{"port":8100}\n' > "$tmp/server/config.mock-tv.json"
+export BUSY_TABLE=/proc/net/tcp BUSY_PORT=8100
+run 1
+grep -Fx 'Dashboard port 8100 is already in use; nothing was changed.' "$tmp/stderr"
+absent '^scp:|mkdir|chmod|tvwebctl restart'
+
+export EXISTING='{"port":8101}' BUSY_PORT=8100
+run 0
+[ "$(head -n 2 "$TRACE" | tail -n 1)" = 'ssh:/usr/bin/node - 8100' ]
+grep -Fx 'curl:http://mock-tv:8101/api/caps' "$TRACE"
+absent '^scp:.*config\.json'
+
+export EXISTING='{"web":{"enabled":false},"port":8100}' BUSY_PORT=8100
+run 0
+absent '^curl:|^scp:.*config\.json'
+printf '%s\n' '4 deploy preflight scenarios passed'

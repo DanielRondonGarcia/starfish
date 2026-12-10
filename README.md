@@ -267,7 +267,14 @@ cd server
 ./deploy.sh <tv-ip> --persist
 ```
 
-Then open **`http://<tv-ip>:8090/`**.
+Before copying files, the installer checks the dashboard port in IPv4 and
+IPv6, using the configuration it will preserve on the TV or copy on first
+install. If the port is busy, it stops without copying or restarting anything.
+For an update, stop only the existing Marmota instance before retrying: an
+occupied port is never assumed to belong to Marmota. A local JSON configuration
+requires Node.js on the workstation to read its dashboard settings.
+
+Then open **`http://<tv-ip>:8090/`**, or the port reported by the installer.
 
 No configuration is needed for this part. Without a config file the dashboard
 runs on port 8090, the controls are live, MQTT is off, and power off / reboot

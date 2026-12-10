@@ -39,15 +39,6 @@ deploy_ssh() {
   for f in $FILES; do
     scp "${SSH_OPTS[@]}" -q "$DIR/$f" "root@$TV:/var/lib/marmota-tv/$f"
   done
-  # Locate target-specific config (e.g. config.192.168.1.13.json) or fall back to config.json.
-  # Only copy if the TV does not already have one: overwriting an existing
-  # config wipes out that TV's unique device id and topic prefix.
-  CONFIG_FILE=""
-  if [ -f "$DIR/config.$TV.json" ]; then
-    CONFIG_FILE="$DIR/config.$TV.json"
-  elif [ -f "$DIR/config.json" ]; then
-    CONFIG_FILE="$DIR/config.json"
-  fi
   if [ -n "$CONFIG_FILE" ]; then
     if ! ssh "${SSH_OPTS[@]}" "root@$TV" '[ -f /var/lib/marmota-tv/config.json ]'; then
       echo "initializing config from $(basename "$CONFIG_FILE") ..."
@@ -81,29 +72,38 @@ if ! use_ssh; then
   echo "Set up key-based SSH first - see docs/SECURITY.md." >&2
   exit 1
 fi
+# Match the config the service will actually keep. Only the proposed port or
+# disabled-dashboard sentinel is sent; credentials in local JSON stay local
+# until the existing, explicit configuration-copy step.
+CONFIG_FILE=""
+if [ -f "$DIR/config.$TV.json" ]; then
+  CONFIG_FILE="$DIR/config.$TV.json"
+elif [ -f "$DIR/config.json" ]; then
+  CONFIG_FILE="$DIR/config.json"
+fi
+proposed_port=8090
+if [ -n "$CONFIG_FILE" ]; then
+  proposed_port=$(node "$DIR/check-install.js" --settings "$CONFIG_FILE")
+fi
+if [[ ! $proposed_port =~ ^[0-9]{1,5}$ ]]; then
+  echo 'Invalid proposed dashboard port; nothing was changed.' >&2
+  exit 1
+fi
+if ! WEB_PORT=$(ssh "${SSH_OPTS[@]}" "root@$TV" "/usr/bin/node - $proposed_port" < "$DIR/check-install.js"); then
+  exit 1
+fi
+if [[ ! $WEB_PORT =~ ^[0-9]{1,5}$ ]]; then
+  echo 'Could not establish dashboard port; nothing was changed.' >&2
+  exit 1
+fi
+
 deploy_ssh
 
 echo
-# With the dashboard switched off there is no HTTP endpoint to poll, so report
-# the log instead of a false failure.
-WEB_OFF=""
-if [ -f "$DIR/config.json" ] && command -v python3 >/dev/null 2>&1; then
-  WEB_OFF=$(python3 -c 'import json,sys
-try:
-    c = json.load(open(sys.argv[1]))
-    print("1" if c.get("web", {}).get("enabled") is False else "")
-except Exception:
-    print("")' "$DIR/config.json" 2>/dev/null || true)
-fi
-
-echo "verifying ..."
-if [ -n "$WEB_OFF" ]; then
+if [ "$WEB_PORT" = 0 ]; then
   echo "dashboard disabled in config (web.enabled=false) - mqtt bridge only."
-  if use_ssh; then
-    ssh "${SSH_OPTS[@]}" "root@$TV" 'tail -4 /var/lib/marmota-tv/tvweb.log' 2>/dev/null
-  fi
 else
-  curl -s --max-time 8 "http://$TV:${PORT:-8090}/api/caps" || echo "(no response yet - give it a moment)"
+  curl -s --max-time 8 "http://$TV:$WEB_PORT/api/caps" || echo "(no response yet - give it a moment)"
   echo
-  echo "open  http://$TV:${PORT:-8090}/"
+  echo "open  http://$TV:$WEB_PORT/"
 fi
