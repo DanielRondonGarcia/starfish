@@ -4,7 +4,17 @@ var execFile = cp.execFile;
 var readFileSync = fs.readFileSync;
 var existsSync = fs.existsSync;
 var fixture = process.env.TV_FIXTURE || '';
-var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver' };
+var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver', fixture_apl: 'Active', fixture_apl_missing: 'Active' };
+var readFile = fs.readFile;
+var histogram = readFileSync(require('path').join(__dirname, 'histo0.txt'), 'utf8');
+fs.readFile = function (file, encoding, cb) {
+  if (file !== '/proc/lg/pe/histo0' || fixture.indexOf('fixture_') !== 0) return readFile.apply(this, arguments);
+  console.log('histogram read');
+  process.nextTick(function () {
+    if (fixture === 'fixture_apl_missing') return cb(new Error('fixture histogram not available'));
+    cb(null, histogram);
+  });
+};
 if (fixture.indexOf('fixture_') === 0) {
   cp.execFile = function (file, args, options, cb) {
     if (fixture === 'fixture_foreign_mounts' && /^\/bin\/(mount|umount|rm)$/.test(file)) {

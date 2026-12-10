@@ -190,7 +190,7 @@ function statsCase(name, fixture, check) {
   test(name, { device: { id: fixture } }, function (s, done) {
     req(s.port, 'GET', '/api/stats', undefined, null, function (code, stats) {
       assert.equal(code, 200);
-      check(stats);
+      check(stats, s);
       done();
     });
   });
@@ -201,6 +201,7 @@ statsCase('Screen Off preserves a running TV', 'fixture_screen_off', function (s
     raw: 'Screen Off', label: 'Screen off', systemOn: true, screenOn: false
   });
   assert.strictEqual(stats.screenSaver, false);
+  assert.strictEqual(stats.video_luminance, null);
 });
 statsCase('failed Luna response does not imply a lit screen', 'fixture_failed', function (stats) {
   assert.deepStrictEqual(stats.powerState, {
@@ -252,6 +253,25 @@ test('dashboard describes diagnostics as observation only', {}, function (s, don
     assert.strictEqual(code, 200);
     assert.ok(html.indexOf('Marmota reports diagnostics status and does not stop these services at boot.') >= 0);
     assert.ok(!/kept stopped at boot|Switching one off here keeps it off across reboots/.test(html));
+    done();
+  });
+});
+
+statsCase('active signal includes the sampled APL and histogram', 'fixture_apl', function (stats) {
+  assert.strictEqual(stats.video_luminance.aplPct.toFixed(2), '56.31');
+  assert.strictEqual(stats.video_luminance.bins.length, 32);
+  assert.ok(stats.video_luminance.sampledAtMs > 0);
+});
+statsCase('missing histogram is unavailable on active screens', 'fixture_apl_missing', function (stats) {
+  assert.strictEqual(stats.video_luminance, null);
+});
+test('disabled APL never reads the histogram', {
+  device: { id: 'fixture_apl' }, features: { videoLuminance: false }
+}, function (s, done) {
+  req(s.port, 'GET', '/api/stats', undefined, null, function (code, stats) {
+    assert.strictEqual(code, 200);
+    assert.strictEqual(stats.video_luminance, null);
+    assert.ok(!/histogram read/.test(s.log()));
     done();
   });
 });

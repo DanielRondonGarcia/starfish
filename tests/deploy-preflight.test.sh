@@ -116,4 +116,5 @@ export EXISTING='' BUSY_PORT=8090
 run 0
 grep -Fx 'ssh:umask 077; set -C; cat > /var/lib/marmota-tv/config.json' "$TRACE"
 grep -Fx 'curl:http://mock-tv:8100/api/caps' "$TRACE"
+grep -Fx 'scp:root@mock-tv:/var/lib/marmota-tv/luminance.js' "$TRACE"
 printf '%s\n' '9 deploy preflight scenarios passed'

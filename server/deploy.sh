@@ -29,7 +29,7 @@ use_ssh() {
   ssh "${SSH_OPTS[@]}" "root@$TV" true >/dev/null 2>&1
 }
 
-FILES="tvweb.js tvwebctl assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
+FILES="tvweb.js luminance.js tvwebctl assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
 assets/fonts/OFL-Outfit.txt assets/fonts/OFL-Manrope.txt"
 
 # ---------------------------------------------------------------- ssh path

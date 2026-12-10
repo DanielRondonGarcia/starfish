@@ -57,6 +57,8 @@ TV. Named after webOS's own internal codename for the platform.
 
 ---
 
+Signal APL is available through `/api/stats`; its [calculation and limitations](docs/ENERGY-MODEL.md) are documented separately.
+
 ### Web Dashboard & Controls
 
 Control, System, Screensaver, Privacy, MQTT and Service menu, plus OLED Care on an OLED set.

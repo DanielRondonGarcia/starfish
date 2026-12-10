@@ -9,7 +9,8 @@
   "allowPower": false,
   "token": "",
   "features": {
-    "hostsAdblock": false
+    "hostsAdblock": false,
+    "videoLuminance": true
   },
   "mqtt": {
     "enabled": false,

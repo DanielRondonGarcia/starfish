@@ -21,6 +21,7 @@ var child_process = require('child_process');
 var path = require('path');
 var execFile = child_process.execFile;
 var zlib = require('zlib');
+var luminance = require('./luminance');
 
 /*
  * Bump on release, and tag the release to match: the dashboard turns this into
@@ -57,10 +58,11 @@ var CONFIG = {
   // X-Auth-Token header or ?k=. Required for any control.
   token: '',
 
-  // Features that touch system state shared with other homebrew (CleanYourTV
-  // owns /etc/hosts on the sets this fork targets). Off until enabled.
+  // CleanYourTV owns /etc/hosts on the target set; keep hosts changes opt-in.
+  // Luminance telemetry reads procfs only and can be switched off independently.
   features: {
-    hostsAdblock: false
+    hostsAdblock: false,
+    videoLuminance: true
   },
 
   // Home Assistant & MQTT Integration
@@ -1852,8 +1854,36 @@ function applyPicture(pic, out) {
 }
 var lastPicSettings = null;
 
-/* Second half of collectStats: runs once the picture settings are known. */
+var videoLuminanceSample = null;
+var videoLuminanceReadAt = 0;
+
+function readVideoLuminance(power, cb) {
+  // A sample can outlive the video signal in procfs. Never reuse it across a
+  // known blanking/standby transition or a failed power-state query.
+  if ((CONFIG.features && CONFIG.features.videoLuminance === false) || !power ||
+      String(power.raw || '').toLowerCase() !== 'active') {
+    videoLuminanceReadAt = 0;
+    videoLuminanceSample = null;
+    return cb(null);
+  }
+  var age = Date.now() - videoLuminanceReadAt;
+  if (age >= 0 && age < 5000) return cb(videoLuminanceSample);
+  fs.readFile('/proc/lg/pe/histo0', 'utf8', function (err, data) {
+    videoLuminanceReadAt = Date.now();
+    videoLuminanceSample = err ? null : luminance.parse(data);
+    if (videoLuminanceSample) videoLuminanceSample.sampledAtMs = videoLuminanceReadAt;
+    cb(videoLuminanceSample);
+  });
+}
+
 function finishStats(out, flushStats) {
+  readVideoLuminance(out.powerState, function (sample) {
+    out.video_luminance = sample;
+    finishStatsWithLuminance(out, flushStats);
+  });
+}
+
+function finishStatsWithLuminance(out, flushStats) {
   pictureModes(function (modes) {
     if (out.picture) out.picture.modes = modes;
     refreshInstalledApps(function (apps) {

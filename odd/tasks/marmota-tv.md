@@ -23,6 +23,9 @@ S12 (AVS): "Por tanto, no deben utilizarse como mediciones instantáneas de corr
 S13 (coexistence): "CleanYourTV debe continuar funcionando como launcher principal y gestor de las personalizaciones existentes."
 S14 (defaults): "Deshabilita por defecto cualquier funcionalidad de Starfish que pueda competir con CleanYourTV."
 
+S16 (APL): "Implementa este cálculo preferiblemente dentro del runtime existente de Starfish, sin crear procesos externos innecesarios." "Verifica matemáticamente el algoritmo mediante pruebas unitarias."
+S17 (static frames): "No interpretes automáticamente un valor repetido como un sensor bloqueado: podría tratarse de contenido estático válido."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -41,6 +44,7 @@ T13 phase 3 — report the raw panel counter and verify its unit separately — 
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
 T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
+T17 S16,S17 phase 5 — parse the 32 `y0` bins from `/proc/lg/pe/histo0`, calculate raw signal APL and expose it only for a known active screen.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
