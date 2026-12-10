@@ -44,7 +44,7 @@ T13 phase 3 — report the raw panel counter and verify its unit separately — 
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
 T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
-T17 S16,S17 phase 5 — parse the 32 `y0` bins from `/proc/lg/pe/histo0`, calculate raw signal APL and expose it only for a known active screen.
+T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
