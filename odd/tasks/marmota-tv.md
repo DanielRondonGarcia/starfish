@@ -1,0 +1,32 @@
+# Marmota TV — fork of Starfish for LG webOS (OLED48C5PSA, webOS 26)
+Phased fork. This session covers phases 1-2 (audit + security), then stops for review.
+Decisions: brand and on-TV paths become Marmota TV; internal code names (tvweb.js, functions) stay for upstream merges.
+
+## Specs
+
+S1 (audit): "Documenta los resultados en `docs/AUDIT.md`." "Clasifica los hallazgos por criticidad y establece un plan de implementación."
+S2 (baseline): "Ejecuta las pruebas correspondientes después de cada fase. Distingue los resultados realmente observados de las pruebas simuladas o pendientes." "Si tienes acceso SSH al televisor, limita las verificaciones iniciales a consultas de solo lectura."
+S3 (read-only default): "Implementa un modo exclusivamente de lectura, habilitado por defecto." "Separa las funcionalidades de monitorización de las funcionalidades de control."
+S4 (admin auth): "El dashboard no debe exponer operaciones administrativas sin autenticación."
+S5 (explicit enablement): "Las operaciones de apagado, reinicio, menú de servicio y modificaciones del hardware deberán requerir habilitación explícita."
+S6 (hosts): "En particular, evita que el proyecto regenere, sustituya o desmonte `/etc/hosts` sin autorización expresa."
+S7 (no telnet): "No habilites Telnet ni implementes fallback automático hacia Telnet." "Prioriza el acceso mediante SSH y redes privadas como Tailscale."
+S8 (web hardening): "Command injection." "Validación de entradas." "XSS." "CSRF." "Path traversal." "Exposición de credenciales." "Permisos de archivos."
+S9 (TV storage, CLAUDE.md): "every app and helper sets `RLIMIT_CORE` to 0 at start. Logs keep at most the current and previous run"
+S10 (tests): "Seguridad de endpoints." (from the minimum test list in section 14)
+
+## Tasks
+
+T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: pending
+T2 S2,S10 inline — black-box HTTP test harness (node, no deps) + CI-free runner — commit: pending
+T3 S3,S4,S5,S6,S8,S10 inline — control gates: read-only default, token required for control, allowAdmin for service menu/panel/hosts, timing-safe token, header token, MQTT under same gates — commit: pending
+T4 S8 inline — dashboard XSS escaping — commit: pending
+T5 S7 inline — remove telnet paths (deploy fallback, tvstats.sh, tvmon.py) — commit: pending
+T6 S9 inline — tvwebctl: RLIMIT_CORE 0, keep current+previous log, cap restarts file — commit: pending
+Later phases (3-10) are planned in docs/AUDIT.md and wait for the owner's review.
+
+## Log
+
+L1 (original request, condensed pointer): the full request is the "Proyecto Marmota TV — Fork de Starfish para LG webOS" prompt of 16 sections (objective, target TV OLED48C5PSA webOS 26 firmware/SDK 11.2.0 aarch64, audit, CleanYourTV coexistence, experimental energy monitoring from /proc/lg/pe/histo0 APL with the given awk algorithm and observed table 56.31/7.81/36.93/91.96, model P = P_base + K_modo × APL_normalizado^gamma × brillo_normalizado disabled by default, confirmed /proc/lg paths, AVS currents constant and not to be used as current, confirmed Luna APIs, Home Assistant MQTT metrics table, OLED dashboard with Energy Monitoring, security, TV protection rules, Node 0.12/ES5 performance rules, install/persistence at /var/lib/marmota-tv with init.d, tests and docs list, 10 phases, final summary). Mirrored verbatim in Engram topic odd/marmota-tv/tasks.
+L2 (owner decisions 1st session): "Fases 1-2 y parar a revisar"; "Marca y rutas, código interno igual"; "Sí, solo lectura" for SSH probes.
+L3 (observed on TV, read-only): node is v20.12.2 at /usr/bin/node (not 0.12); release "Rockhopper release 11.2.0-3713"; 4 CPUs online 0-3 (cpu_num: 4); ulimit -c 0 in the SSH shell; /etc/hosts is a tmpfs mount (CleanYourTV); CleanYourTV helper is node /media/developer/cleanyourtv/helper.js; init.d holds 10-cleanyourtv-home, 15-cleanyourtv-debloat, 20-disable-pointer, 30-disney-adblock (appends to /etc/hosts), 90-root-password; port 8080 free; getPowerState "Screen Off" while isOledScreenVisible {"status":true}; getPanelUsageTime 9293 -> 9296 between probes; histo0 window 640x720 pxl_cnt 460800 with h0/s0 populated.

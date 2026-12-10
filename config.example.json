@@ -4,9 +4,13 @@
   },
   "port": 8080,
   "host": "0.0.0.0",
-  "allowControl": true,
+  "allowControl": false,
+  "allowAdmin": false,
   "allowPower": false,
   "token": "",
+  "features": {
+    "hostsAdblock": false
+  },
   "mqtt": {
     "enabled": false,
     "host": "",

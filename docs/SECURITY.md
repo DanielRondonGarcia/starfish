@@ -1,5 +1,24 @@
 # Security
 
+## Access levels
+
+The server is read-only out of the box: the dashboard and the MQTT bridge
+report, and every control is refused.
+
+| Setting | Unlocks | Over MQTT |
+|---|---|---|
+| `allowControl` + `token` | Volume, mute, screen, input, apps, picture mode, sound output, playback, toast, sleep timer, LEDs, screen saver | Yes (the broker authenticates) |
+| `allowAdmin` | Panel protections (GSR, TPC, screen shift, logo dimming), Pixel Refresher scheduling, service menu, consent flags | Never |
+| `features.hostsAdblock` (with `allowAdmin`) | The `/etc/hosts` ad-block | Never |
+| `allowPower` | Power off, reboot | Yes |
+
+Over HTTP, control needs the token, sent as the `X-Auth-Token` header or once
+as `?k=` (the dashboard then keeps it in session storage and removes it from
+the address bar). With a token set, every `/api/` request needs it.
+
+On sets where CleanYourTV owns `/etc/hosts`, leave `features.hostsAdblock`
+off: enabling it bind-mounts over that file.
+
 This server has **no authentication by default**, and binds to `0.0.0.0` so it
 is reachable from anywhere on your network. Anyone who can reach the port can
 use every enabled control. On a home LAN that is usually the point; understand

@@ -350,14 +350,16 @@ first.
 The dashboard can change the broker, credentials, topic prefix and device
 identity &mdash; the things that decide *where* telemetry goes.
 
-`port`, `host`, `allowControl`, `allowPower` and `token` are file-only. They
+`port`, `host`, `allowControl`, `allowAdmin`, `allowPower`, `features` and
+`token` are file-only. They
 decide *who can reach the server at all*, and a web UI able to widen its own
 exposure would defeat the point of setting them. Edit those in `config.json`
 and redeploy, or edit `/var/lib/tvweb/config.json` on the TV and restart.
 
-`allowPower` ships disabled, because there is no authentication unless `token`
-is set &mdash; a fresh install should not expose "turn the TV off" to the whole
-network. Enable it deliberately.
+The server ships read-only. Controls need `allowControl` and a `token`; panel
+protections, the service menu, consent flags and the `/etc/hosts` ad-block also
+need `allowAdmin`; power off and reboot need `allowPower`. See
+[access levels](docs/SECURITY.md#access-levels).
 
 Recommended: give the TV its own MQTT user with a restricted ACL rather than
 reusing the main Home Assistant credentials. See
@@ -435,7 +437,7 @@ The MQTT settings panel is part of that surface: on a default install, anyone
 who can reach the port can change the broker the TV publishes to, and so
 redirect its telemetry. It is gated by `token` and by `allowControl` like the
 rest of the controls, and it cannot change `port`, `host`, `allowControl`,
-`allowPower` or `token` themselves &mdash; those stay file-only so the UI cannot
+`allowAdmin`, `allowPower` or `token` themselves &mdash; those stay file-only so the UI cannot
 widen its own exposure. The stored broker password is never sent to the browser.
 
 Setting a token affects the dashboard only. **Home Assistant is unaffected**,
