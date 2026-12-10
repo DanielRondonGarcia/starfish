@@ -17,12 +17,13 @@ S10 (tests): "Seguridad de endpoints." (from the minimum test list in section 14
 
 ## Tasks
 
-T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: pending
-T2 S2,S10 inline — black-box HTTP test harness (node, no deps) + CI-free runner — commit: pending
-T3 S3,S4,S5,S6,S8,S10 inline — control gates: read-only default, token required for control, allowAdmin for service menu/panel/hosts, timing-safe token, header token, MQTT under same gates — commit: pending
-T4 S8 inline — dashboard XSS escaping — commit: pending
-T5 S7 inline — remove telnet paths (deploy fallback, tvstats.sh, tvmon.py) — commit: pending
-T6 S9 inline — tvwebctl: RLIMIT_CORE 0, keep current+previous log, cap restarts file — commit: pending
+T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
+T2 S2,S10 inline — black-box HTTP test harness (node, no deps) + CI-free runner — commit: 213cde0 (done)
+T3 S3,S4,S5,S6,S8,S10 inline — control gates: read-only default, token required for control, allowAdmin for service menu/panel/hosts, timing-safe token, header token, MQTT under same gates — commit: 213cde0 (done)
+T4 S8 inline — dashboard XSS escaping — commit: 04ee997 (done)
+T5 S7 inline — remove telnet paths (deploy fallback, tvstats.sh, tvmon.py) — commit: a3e5fab (done)
+T6 S9 inline — tvwebctl: RLIMIT_CORE 0, keep current+previous log, cap restarts file — commit: 83c0f30 (done)
+T7 docs access levels — commit: 50a2b68 (done)
 Later phases (3-10) are planned in docs/AUDIT.md and wait for the owner's review.
 
 ## Log
