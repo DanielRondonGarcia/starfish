@@ -27,11 +27,13 @@ T4 S8 inline — dashboard XSS escaping — commit: 04ee997 (done)
 T5 S7 inline — remove telnet paths (deploy fallback, tvstats.sh, tvmon.py) — commit: a3e5fab (done)
 T6 S9 inline — tvwebctl: RLIMIT_CORE 0, keep current+previous log, cap restarts file — commit: 83c0f30 (done)
 T7 docs access levels — commit: 50a2b68 (done)
-T8 phase 3 — distinguish audio-only screen-off from standby and unknown telemetry.
-T9 phase 3 — retire AVS as a live current measurement.
+T8 phase 3 — distinguish audio-only screen-off from standby and unknown telemetry — commit: b0fd30b.
+T9 phase 3 — retire AVS as a live current measurement — commit: b0fd30b.
 T10 phase 3 — record target evidence and outstanding compatibility checks in `docs/COMPATIBILITY.md` — commit: b0fd30b (done)
 T11 phase 3 — picture settings fallback to com.webos.settingsservice — commit: 8f3d7f8 (done)
-T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, pidfiles, port 8090; never stops a /var/lib/tvweb install — commit: pending
+T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, pidfiles, port 8090; never stops a /var/lib/tvweb install — commit: cb85759.
+T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4 (counter unit pending observation).
+T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
