@@ -40,7 +40,7 @@ T12 phase 3 — own install namespace: /var/lib/marmota-tv, hook 55-marmota-tv, 
 T13 phase 3 — report the raw panel counter and verify its unit separately — commit: b3da5b4. Two timed intervals support ten-minute units on the target; see `docs/COMPATIBILITY.md`.
 T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` requests; CPU and RSS recorded in `docs/COMPATIBILITY.md`. No persistent installation.
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
-T16 S13 phase 4 — detect an occupied dashboard port before the installer copies files; use the settings that the installation will preserve or apply.
+T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
