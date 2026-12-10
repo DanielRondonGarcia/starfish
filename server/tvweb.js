@@ -1580,7 +1580,6 @@ function collectStats(cb) {
   var coreAvsMatch = status.match(/coreavs_current\(mA\):\s*(\d+)/);
   var cpuMa = cpuAvsMatch ? parseInt(cpuAvsMatch[1], 10) : null;
   var coreMa = coreAvsMatch ? parseInt(coreAvsMatch[1], 10) : null;
-  var totalMa = (cpuMa !== null && coreMa !== null) ? (cpuMa + coreMa) : null;
 
   var n = netBytes();
   var rate = null;
@@ -1674,11 +1673,8 @@ function collectStats(cb) {
     hdmi_diag: hdmiDiag,
     picture_engine: peInfo,
     colorimetry: peInfo ? peInfo.colorimetry : null,
-    power: {
-      cpu_ma: cpuMa,
-      core_ma: coreMa,
-      current_ma: totalMa
-    },
+    // AVS parameters are not live readings and must not be summed.
+    avs: { cpu_parameter_ma: cpuMa, core_parameter_ma: coreMa },
     inputs: inputNameMap
   };
 
@@ -1690,7 +1686,7 @@ function collectStats(cb) {
 
   // Chained Luna queries: power -> sound -> soundSettings -> foregroundApp -> picture settings -> apps
   luna('com.webos.service.tvpower/power/getPowerState', {}, function (pw) {
-    out.powerState = mapPowerState(pw && pw.state);
+    out.powerState = mapPowerState(pw && pw.returnValue === true ? pw.state : null);
     out.screenSaver = isScreenSaver(out.powerState);
   lunaCached('com.webos.service.settings/getSystemSettings',
        { category: 'time', keys: ['sleepTimer'] }, 30000, function (tm) {
@@ -2583,11 +2579,12 @@ function isScreenSaver(ps) {
 }
 
 function mapPowerState(raw) {
-  var key = String(raw || '').toLowerCase().replace(/[\s_-]/g, '');
-  var m = POWER_STATES[key];
+  raw = typeof raw === 'string' ? raw.trim() : '';
+  var key = raw.toLowerCase().replace(/[\s_-]/g, '');
+  var m = Object.prototype.hasOwnProperty.call(POWER_STATES, key) ? POWER_STATES[key] : null;
   if (m) return { raw: raw, label: m[0], systemOn: m[1], screenOn: m[2] };
   // Unknown state: report it verbatim rather than guessing at a friendly name.
-  return { raw: raw || null, label: raw || 'Unknown', systemOn: true, screenOn: true };
+  return { raw: raw || null, label: raw || 'Unknown', systemOn: null, screenOn: null };
 }
 
 var cachedPrivacy = null, lastPrivacyCheck = 0;
@@ -4143,6 +4140,7 @@ function setupHomeAssistant() {
   var RETIRED_ENTITIES = [
     { type: 'sensor', id: 'oled_screen_shift' },
     { type: 'sensor', id: 'oled_logo_dimming' },
+    { type: 'sensor', id: 'soc_current' },
     /*
      * Removed in 0.35.0: the QML screen saver replacements never ran on webOS
      * 10, whose stock screen saver is a Flutter app. Without this an upgraded
@@ -4391,18 +4389,6 @@ function setupHomeAssistant() {
           state_topic: telemetryTopic,
           value_template: '{{ value_json.audio_output or "Internal" }}',
           icon: 'mdi:speaker'
-        }
-      },
-      {
-        type: 'sensor', id: 'soc_current',
-        payload: {
-          name: 'SoC Current',
-          state_topic: telemetryTopic,
-          value_template: '{{ value_json.power.current_ma if value_json.power else 0 }}',
-          unit_of_measurement: 'mA',
-          device_class: 'current',
-          state_class: 'measurement',
-          icon: 'mdi:current-ac'
         }
       },
       {

@@ -101,7 +101,6 @@ of Unknowns and a cable error count of zero.
 | `sensor` | `sensor.lg_tv_oled_cell_type` | OLED Cell ID | Panel silicon cell identification (e.g. `08/00/1/03`) |
 | `sensor` | `sensor.lg_tv_tcon_firmware` | TCON Firmware | Timing Controller FPGA firmware version |
 | `sensor` | `sensor.lg_tv_soc_temperature` | SoC Temperature | TV processor temperature (`°C`) |
-| `sensor` | `sensor.lg_tv_soc_current` | SoC Current | Processor current draw (`mA`, CPU + Core AVS) |
 | `sensor` | `sensor.lg_tv_cpu_usage` | CPU Usage | Real-time CPU load (`%`) |
 | `sensor` | `sensor.lg_tv_gpu_clock` | GPU Clock | Real-time GPU frequency (`MHz`) |
 | `sensor` | `sensor.lg_tv_memory_usage` | Memory Usage | System RAM usage (`%`) |
@@ -270,3 +269,6 @@ When the TV enters standby mode, the Linux kernel and Node daemon shut down. To 
    ```
 4. Now the `wake_on_lan.send_magic_packet` action will wake the TV from deep standby.
 
+
+The former `soc_current` Discovery entity is withdrawn on reconnect. The LG
+AVS values are characterization parameters, not electrical current readings.

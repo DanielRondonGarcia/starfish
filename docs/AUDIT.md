@@ -47,8 +47,11 @@ Marmota TV line is added alongside it; fonts keep their OFL files.
   `pxl_cnt:460800` (the brief's sample was 960x1080, so the window size
   changes with the source). `y0`, `h0` and `s0` were populated, `cb/cr/g/b/r/v`
   were zero. `hdr-hist0` printed only its header with SDR content.
-- `getPowerState` returned `"Screen Off"` while `isOledScreenVisible` returned
-  `{"status":true}`: the two disagree, so neither alone decides panel state.
+- In audio-only use, the owner confirmed that the TV remained on with the
+  panel intentionally blanked. `getPowerState` returned `"Screen Off"` while
+  `isOledScreenVisible` returned `{"status":true}`. The runtime preserves
+  `systemOn: true` and `screenOn: false`; it does not infer panel light output
+  from `status:true`. A failed power query leaves both values unknown.
 - `getPanelUsageTime` went 9293 → 9296 over a few minutes of uptime; the unit
   is still unverified.
 - `com.webos.service.settings` and `com.webos.settingsservice` both answer
@@ -76,7 +79,7 @@ Criticality: **C** critical, **H** high, **M** medium, **L** low.
 | F4 | H | Token compared with `===` (timing leak) and only accepted in the query string, where it lands in browser history and proxy logs. | `authed()` | Fixed: constant-time compare; `X-Auth-Token` header accepted. |
 | F5 | H | Telnet fallback in `deploy.sh`, and `tvmon.py`/`tvstats.sh` work only over root telnet. | `deploy.sh`, `tvmon.py` | Fixed: telnet paths removed. |
 | F6 | M | Dashboard inserts server data into `innerHTML` and inline `onclick` without escaping: input names, picture-mode values, process names, error messages. Data comes from the set itself, so exploitation needs a crafted app or process name. | `ui.html` | Fixed: values escaped. |
-| F7 | M | "SoC Current" (HA `device_class: current`) and the dashboard "Current" row present AVS table constants as live current draw. | `collectStats`, discovery `soc_current` | Phase 3: relabel as AVS characterisation, drop the HA current entity. |
+| F7 | M | "SoC Current" (HA `device_class: current`) and the dashboard "Current" row present AVS table constants as live current draw. | `collectStats`, discovery `soc_current` | Phase 3: publish raw AVS parameters separately, remove the dashboard current reading and retire MQTT Discovery `soc_current`. |
 | F8 | M | No `RLIMIT_CORE` limit; a crash would drop a 160-290 MB core in the install directory. `tvweb.restarts` grows without bound; the log is unbounded within a run. | `tvwebctl` | Fixed: `ulimit -c 0`, previous log kept, restarts file capped. |
 | F9 | M | Reconnect is a fixed 5 s with no backoff; telemetry carries no `expire_after`, so Home Assistant keeps the last value forever after a silent drop. | `MiniMQTT`, discovery | Phase 7. |
 | F10 | M | Install path `/var/lib/tvweb` and hook `50-tvweb` collide with an upstream Starfish/Glasshouse install. | `deploy.sh`, `50-tvweb.sh` | Phase 3/4: `/var/lib/marmota-tv`, hook `55-marmota-tv`, port 8090. |

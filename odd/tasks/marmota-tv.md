@@ -1,5 +1,5 @@
 # Marmota TV — fork of Starfish for LG webOS (OLED48C5PSA, webOS 26)
-Phased fork. This session covers phases 1-2 (audit + security), then stops for review.
+Phased fork. Phases 1-2 established the baseline; phase 3 is in progress.
 Decisions: brand and on-TV paths become Marmota TV; internal code names (tvweb.js, functions) stay for upstream merges.
 
 ## Specs
@@ -15,6 +15,9 @@ S8 (web hardening): "Command injection." "Validación de entradas." "XSS." "CSRF
 S9 (TV storage, CLAUDE.md): "every app and helper sets `RLIMIT_CORE` to 0 at start. Logs keep at most the current and previous run"
 S10 (tests): "Seguridad de endpoints." (from the minimum test list in section 14)
 
+S11 (screen off): "pilas, si está encendido, solo que puse el apagado de pantalla, esos casos donde uno quiere escuchar pero no ver."
+S12 (AVS): "Por tanto, no deben utilizarse como mediciones instantáneas de corriente ni para calcular el consumo eléctrico."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -24,7 +27,10 @@ T4 S8 inline — dashboard XSS escaping — commit: 04ee997 (done)
 T5 S7 inline — remove telnet paths (deploy fallback, tvstats.sh, tvmon.py) — commit: a3e5fab (done)
 T6 S9 inline — tvwebctl: RLIMIT_CORE 0, keep current+previous log, cap restarts file — commit: 83c0f30 (done)
 T7 docs access levels — commit: 50a2b68 (done)
-Later phases (3-10) are planned in docs/AUDIT.md and wait for the owner's review.
+T8 phase 3 — distinguish audio-only screen-off from standby and unknown telemetry.
+T9 phase 3 — retire AVS as a live current measurement.
+T10 phase 3 — record target evidence and outstanding compatibility checks in `docs/COMPATIBILITY.md`.
+Later phases remain in `docs/AUDIT.md`.
 
 ## Log
 

@@ -39,7 +39,7 @@ TV. Named after webOS's own internal codename for the platform.
    [Step 3](#3-home-assistant--mqtt-optional) explains what MQTT is.
 
 5. **Seeing what the TV is actually doing.** SoC temperature, per-core CPU
-   load, memory, swap, current draw, Wi-Fi signal and throughput.
+   load, memory, swap, Wi-Fi signal and throughput.
 
 6. **Observing OLED panel wear.** Cumulative panel hours, compensation cycle
    progress, Pixel Refresher countdown with scheduling, completed cycle counters
@@ -179,7 +179,7 @@ and firmware updates use.
 * **Video and audio observability.** Dolby Vision / HDR / SDR detection, picture
   mode, OLED light level, raw HDMI signal (`3840x2160 @ 120Hz`), audio output
   routing, and active app with friendly input names (`Apple TV (HDMI2)`).
-* **Hardware diagnostics.** SoC temperature and current draw, CPU and per-core
+* **Hardware diagnostics.** SoC temperature, CPU and per-core
   load, GPU clock, memory and swap, Wi-Fi RSSI, network throughput, eMMC
   flash wear with JEDEC health translation, and free space on the app partition.
 * **Advanced panels.** HDMI link state per port straight off the receiver

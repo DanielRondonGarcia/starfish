@@ -22,7 +22,10 @@ function start(conf, cb) {
   conf.port = nextPort++;
   conf.host = '127.0.0.1';
   fs.writeFileSync(file, JSON.stringify(conf));
-  var child = spawn(process.execPath, [SERVER, '--config', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+  var child = spawn(process.execPath, ['-r', path.join(__dirname, 'fixtures', 'tv-telemetry.js'), SERVER, '--config', file], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: Object.assign({}, process.env, { TV_FIXTURE: conf.device && conf.device.id || '' })
+  });
   var log = '', done = false;
   function onData(d) {
     log += d;
@@ -181,6 +184,37 @@ test('asset traversal is refused', {}, function (s, done) {
     assert.equal(code, 404);
     done();
   });
+});
+
+function statsCase(name, fixture, check) {
+  test(name, { device: { id: fixture } }, function (s, done) {
+    req(s.port, 'GET', '/api/stats', undefined, null, function (code, stats) {
+      assert.equal(code, 200);
+      check(stats);
+      done();
+    });
+  });
+}
+
+statsCase('Screen Off preserves a running TV', 'fixture_screen_off', function (stats) {
+  assert.deepStrictEqual(stats.powerState, {
+    raw: 'Screen Off', label: 'Screen off', systemOn: true, screenOn: false
+  });
+  assert.strictEqual(stats.screenSaver, false);
+});
+statsCase('failed Luna response does not imply a lit screen', 'fixture_failed', function (stats) {
+  assert.deepStrictEqual(stats.powerState, {
+    raw: null, label: 'Unknown', systemOn: null, screenOn: null
+  });
+});
+statsCase('screen saver remains a distinct active state', 'fixture_saver', function (stats) {
+  assert.strictEqual(stats.powerState.systemOn, true);
+  assert.strictEqual(stats.powerState.screenOn, true);
+  assert.strictEqual(stats.screenSaver, true);
+});
+statsCase('AVS parameters are not reported as dynamic current', 'fixture_screen_off', function (stats) {
+  assert.strictEqual(stats.power, undefined);
+  assert.deepStrictEqual(stats.avs, { cpu_parameter_ma: 71, core_parameter_ma: 177 });
 });
 
 var failed = 0, idx = 0;
