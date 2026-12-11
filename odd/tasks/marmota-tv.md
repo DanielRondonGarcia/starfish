@@ -65,8 +65,8 @@ T19 S19,S20,S22 — show the experimental estimate in Metrics → System — com
 T20 S23,S24 phase 7 — add APL and opt-in power sensors on the existing device — ebd3389.
 T21 S25 phase 7 — MQTT session lifecycle, backoff, and stale state safeguards — 9881cf0.
 T22 S26 phase 7 — Mosquitto Docker Compose, restricted ACL and private access — 8ce9ffe.
-T23 S23,S25 phase 7 — add missing read-only CPU frequency, per-core load, power, panel visibility and storage utilization if available, without duplicating existing telemetry entities.
-T24 S27,S28 phase 8 — first dashboard slice: energy monitoring section using existing theme and read-only poll, with 32-bin histogram, live APL, power state, expected/unavailable states and honest estimate provenance. No persistent energy history or deployment.
+T23 S23,S25 phase 7 — add read-only CPU frequency, indexed load, power, panel visibility and storage usage — a4c030d. Reconnect sends energy and diagnostics before online — 01c0e2f. Independent local verdict passed (16 MQTT and 2 supplementary scenarios); live Home Assistant/TLS untested.
+T24 S27,S28 phase 8 — energy monitoring section with the existing theme and poll — df78cc2, 604c57f. Independent freshness/ordering recheck passed; no persistent history, visual check or deployment.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
