@@ -1566,6 +1566,8 @@ function pushTemp(t) {
 }
 var lastStats = null;
 var lastStatsTime = 0;
+var statsCollectionId = 0;
+var lastStatsSource = 0;
 var isCollecting = false;
 var statsWaiters = [];
 
@@ -1573,17 +1575,20 @@ function collectStats(cb) {
   var now = Date.now();
   // Return cached result if fresh (< 1.5 seconds old)
   if (lastStats && (now - lastStatsTime < 1500)) {
-    return cb(lastStats);
+    return cb(lastStats, lastStatsSource);
   }
 
   // Queue callback and serialize execution
   statsWaiters.push(cb);
   if (isCollecting) return;
   isCollecting = true;
+  var source = ++statsCollectionId;
+  var timedOut = false;
 
   var safetyTimeout = setTimeout(function () {
     if (isCollecting) {
       console.log('warning: stats collection safety timeout reached');
+      timedOut = true;
       flushStats(lastStats || { ok: false, error: 'timeout' });
     }
   }, 4500);
@@ -1592,11 +1597,15 @@ function collectStats(cb) {
     clearTimeout(safetyTimeout);
     lastStats = result;
     lastStatsTime = Date.now();
+    // Keep HTTP and ordinary telemetry cache behavior, but do not treat a
+    // timeout fallback or completion from an expired collection as energy data.
+    var resultSource = timedOut || source !== statsCollectionId ? 0 : source;
+    lastStatsSource = resultSource;
     isCollecting = false;
     var waiters = statsWaiters.slice(0);
     statsWaiters = [];
     for (var w = 0; w < waiters.length; w++) {
-      try { waiters[w](result); } catch (e) {}
+      try { waiters[w](result, resultSource); } catch (e) {}
     }
   }
 
@@ -3863,14 +3872,23 @@ function toBuffer(data, enc) {
   return (typeof Buffer.from === 'function') ? Buffer.from(data, enc) : new Buffer(data, enc);
 }
 
+var MQTT_CONNECT_TIMEOUT = 10000;
+var MQTT_PING_TIMEOUT = 10000;
+var MQTT_RETRY_MIN = 1000;
+var MQTT_RETRY_MAX = 30000;
+
 function MiniMQTT(opts) {
   this.opts = opts || {};
   this.client = null;
   this.connected = false;
+  this.stopping = false;
   this.packetId = 1;
   this.buffer = toBuffer([]);
+  this.connectTimer = null;
   this.pingTimer = null;
+  this.pingDeadline = null;
   this.retryTimer = null;
+  this.retryWindow = MQTT_RETRY_MIN;
   this.subscriptions = [];
   this.listeners = {};
 }
@@ -3885,10 +3903,40 @@ MiniMQTT.prototype.emit = function(event, a, b) {
   for (var i = 0; i < list.length; i++) list[i](a, b);
 };
 
+MiniMQTT.prototype._detach = function() {
+  this.client = null;
+  this.connected = false;
+  this.buffer = toBuffer([]);
+  clearTimeout(this.connectTimer);
+  clearInterval(this.pingTimer);
+  clearTimeout(this.pingDeadline);
+  this.connectTimer = this.pingTimer = this.pingDeadline = null;
+};
+
+MiniMQTT.prototype._drop = function(socket, err) {
+  if (this.client !== socket) return;
+  var wasConnected = this.connected;
+  this._detach();
+  socket.destroy();
+  if (err) this.emit('error', err);
+  if (wasConnected) {
+    console.log('mqtt: disconnected from ' + this.opts.host + ':' + (this.opts.port || (this.opts.tls ? 8883 : 1883)));
+  }
+  this.emit('close');
+
+  // Equal jitter bounds the wait without letting repeated failures spin.
+  var delay = Math.floor(this.retryWindow * (0.5 + Math.random() * 0.5));
+  this.retryWindow = Math.min(MQTT_RETRY_MAX, this.retryWindow * 2);
+  var self = this;
+  this.retryTimer = setTimeout(function() {
+    self.retryTimer = null;
+    self.connect();
+  }, delay);
+};
+
 MiniMQTT.prototype.connect = function() {
   var self = this;
-  if (this.client) return;
-  clearTimeout(this.retryTimer);
+  if (this.client || this.stopping || this.retryTimer !== null) return;
 
   /*
    * Plain TCP by default, since that is what a typical home broker listens on.
@@ -3911,8 +3959,15 @@ MiniMQTT.prototype.connect = function() {
     socket = net.createConnection({ host: this.opts.host, port: this.opts.port || 1883 });
   }
   this.client = socket;
+  var connectSent = false;
+  // Bound TCP/TLS negotiation and CONNACK together, including silent brokers.
+  this.connectTimer = setTimeout(function() {
+    self._drop(socket, new Error(connectSent ? 'CONNACK timeout' : 'connection timeout'));
+  }, MQTT_CONNECT_TIMEOUT);
 
-  socket.on(self.opts.tls ? 'secureConnect' : 'connect', function() {
+  socket.once(self.opts.tls ? 'secureConnect' : 'connect', function() {
+    if (self.client !== socket) return;
+    connectSent = true;
     var protoName = toBuffer([0, 4, 77, 81, 84, 84]); // 'MQTT'
     var protoLevel = toBuffer([4]); // 3.1.1
     var flags = 0x02; // CleanSession
@@ -3956,32 +4011,17 @@ MiniMQTT.prototype.connect = function() {
   });
 
   socket.on('data', function(chunk) {
+    if (self.client !== socket || !connectSent) return;
     self.buffer = Buffer.concat([self.buffer, chunk]);
-    self._parse();
+    self._parse(socket);
   });
 
-  socket.on('close', function() {
-    var wasConnected = self.connected;
-    self.connected = false;
-    self.client = null;
-    clearInterval(self.pingTimer);
-    if (wasConnected) {
-      console.log('mqtt: disconnected from ' + self.opts.host + ':' + (self.opts.port || (self.opts.tls ? 8883 : 1883)));
-      self.emit('close');
-    }
-    self.retryTimer = setTimeout(function() { self.connect(); }, 5000);
-  });
-
-  socket.on('error', function(err) {
-    self.emit('error', err);
-    if (self.client) {
-      self.client.destroy();
-    }
-  });
+  socket.on('close', function() { self._drop(socket); });
+  socket.on('error', function(err) { self._drop(socket, err); });
 };
 
-MiniMQTT.prototype._parse = function() {
-  while (this.buffer.length >= 2) {
+MiniMQTT.prototype._parse = function(socket) {
+  while (this.client === socket && this.buffer.length >= 2) {
     var packetType = this.buffer[0] >> 4;
     var flags = this.buffer[0] & 0x0f;
     var multiplier = 1, remLen = 0, idx = 1, digit;
@@ -3998,25 +4038,35 @@ MiniMQTT.prototype._parse = function() {
     var packetBody = this.buffer.slice(idx, totalLen);
     this.buffer = this.buffer.slice(totalLen);
 
-    if (packetType === 2) { // CONNACK
-      var returnCode = packetBody[1];
-      if (returnCode === 0) {
-        this.connected = true;
-        var self = this;
-        clearInterval(this.pingTimer);
-        this.pingTimer = setInterval(function() {
-          if (self.client && self.connected) {
-            self.client.write(toBuffer([0xc0, 0x00])); // PINGREQ
-          }
-        }, 30000);
-        // Resubscribe to all saved subscriptions
-        for (var i = 0; i < this.subscriptions.length; i++) {
-          this._sendSubscribe(this.subscriptions[i]);
-        }
-        this.emit('connect');
-      } else {
-        this.emit('error', new Error('CONNACK rejected with code ' + returnCode));
+    if (!this.connected) {
+      if (packetType !== 2 || flags !== 0 || remLen !== 2 || packetBody[0] !== 0) {
+        return this._drop(socket, new Error('invalid CONNACK'));
       }
+      var returnCode = packetBody[1];
+      if (returnCode !== 0) {
+        return this._drop(socket, new Error('CONNACK rejected with code ' + returnCode));
+      }
+
+      this.connected = true;
+      this.retryWindow = MQTT_RETRY_MIN;
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+      var self = this;
+      this.pingTimer = setInterval(function() {
+        if (self.client !== socket || self.pingDeadline !== null) return;
+        self.pingDeadline = setTimeout(function() {
+          self._drop(socket, new Error('PINGRESP timeout'));
+        }, MQTT_PING_TIMEOUT);
+        socket.write(toBuffer([0xc0, 0x00])); // PINGREQ
+      }, 30000);
+      // Resubscribe to all saved subscriptions.
+      for (var i = 0; i < this.subscriptions.length; i++) {
+        this._sendSubscribe(this.subscriptions[i]);
+      }
+      this.emit('connect');
+    } else if (packetType === 13 && flags === 0 && remLen === 0) { // PINGRESP
+      clearTimeout(this.pingDeadline);
+      this.pingDeadline = null;
     } else if (packetType === 3) { // PUBLISH
       var qos = (flags >> 1) & 0x03;
       var tLen = (packetBody[0] << 8) | packetBody[1];
@@ -4044,9 +4094,8 @@ MiniMQTT.prototype._sendSubscribe = function(topic) {
 };
 
 MiniMQTT.prototype.subscribe = function(topic) {
-  if (this.subscriptions.indexOf(topic) === -1) {
-    this.subscriptions.push(topic);
-  }
+  if (this.subscriptions.indexOf(topic) !== -1) return;
+  this.subscriptions.push(topic);
   this._sendSubscribe(topic);
 };
 
@@ -4061,16 +4110,37 @@ MiniMQTT.prototype.publish = function(topic, message, retain) {
   this.client.write(packet);
 };
 
-MiniMQTT.prototype.disconnect = function() {
-  if (this.client && this.connected) {
-    try {
-      this.client.write(toBuffer([0xe0, 0x00])); // DISCONNECT
-    } catch (e) {}
-    this.connected = false;
-    try {
-      this.client.end();
-    } catch (e) {}
+MiniMQTT.prototype.disconnect = function(done) {
+  if (this.stopping) return;
+  this.stopping = true;
+  clearTimeout(this.retryTimer);
+  this.retryTimer = null;
+  var socket = this.client;
+  var wasConnected = this.connected;
+  if (wasConnected && this.opts.will) {
+    var will = this.opts.will;
+    this.publish(will.topic, will.payload, will.retain);
   }
+  this._detach();
+  if (!wasConnected) {
+    if (socket) socket.destroy();
+    return done();
+  }
+
+  // Let the writes drain in order, but do not hang shutdown on a dead broker.
+  var finished = false;
+  var deadline = setTimeout(finish, 1000);
+  function finish() {
+    if (finished) return;
+    finished = true;
+    clearTimeout(deadline);
+    socket.destroy();
+    done();
+  }
+  socket.once('error', finish);
+  socket.once('close', finish);
+  socket.once('finish', finish);
+  socket.end(toBuffer([0xe0, 0x00])); // DISCONNECT
 };
 
 // ---------------------------------------------------------------- Home Assistant Integration
@@ -5249,11 +5319,10 @@ function setupHomeAssistant() {
     console.log('mqtt: published ' + published + ' Home Assistant discovery entities');
   }
 
-  function publishEnergy(s) {
+  function publishEnergy(s, fromSession) {
     if (!signalAplEnabled) return;
-    // collectStats can return a cached result, or finish after the sample expires.
     var now = Date.now();
-    var apl = powerModel.isRecent(s.video_luminance, now) ? s.video_luminance : null;
+    var apl = fromSession && powerModel.isRecent(s.video_luminance, now) ? s.video_luminance : null;
     var estimate = estimatedPowerEnabled && apl && powerModel.isRecent(s.energyEstimate, now) ? s.energyEstimate : null;
     mqttClient.publish(energyTopic, {
       signal_apl: apl ? apl.aplPct : null,
@@ -5265,11 +5334,18 @@ function setupHomeAssistant() {
 
   var lastPicSig = '';
   var lastCapSig = '';
+  var firstStatsSource = 0;
+
+  function isCurrentSession(socket) {
+    return mqttClient.connected && mqttClient.client === socket;
+  }
 
   function publishTelemetry() {
     if (!mqttClient.connected) return;
+    var socket = mqttClient.client;
     mqttClient.publish(statusTopic, 'online', true);
-    collectStats(function(s) {
+    collectStats(function(s, source) {
+      if (!isCurrentSession(socket)) return;
       mqttClient.publish(telemetryTopic, JSON.stringify(s), false);
       MQTT_STATUS.lastPublish = Date.now();
       /*
@@ -5314,11 +5390,13 @@ function setupHomeAssistant() {
         console.log('mqtt: set reported (' + cap + ') for the first time - republishing discovery');
         publishDiscovery();
       }
-      publishEnergy(s);
+      publishEnergy(s, source >= firstStatsSource);
     });
   }
 
   mqttClient.on('connect', function() {
+    var socket = mqttClient.client;
+    firstStatsSource = statsCollectionId + 1;
     mqttStatus('connected', '');
     console.log('mqtt: connected to ' + CONFIG.mqtt.host + ':' + mqttClient.opts.port +
                 (useTls ? ' (tls)' : ' (plaintext)'));
@@ -5331,15 +5409,37 @@ function setupHomeAssistant() {
     // The app select's options come from listApps, which on a first connect
     // has not been scanned yet - without this it publishes the fallback list.
     detectOled(function () {
+      if (!isCurrentSession(socket)) return;
       detectLogoLight(function () {
-        refreshInstalledApps(function () { publishDiscovery(); });
+        if (!isCurrentSession(socket)) return;
+        refreshInstalledApps(function () {
+          if (isCurrentSession(socket)) publishDiscovery();
+        });
       });
     });
     mqttClient.subscribe(pfx + '/command/#');
     publishTelemetry();
   });
 
+  var commandTimers = [];
+
+  function clearCommandTimers() {
+    for (var i = 0; i < commandTimers.length; i++) clearTimeout(commandTimers[i]);
+    commandTimers = [];
+  }
+
   mqttClient.on('message', function(topic, payload) {
+    var socket = mqttClient.client;
+    function refreshTelemetry() {
+      if (!isCurrentSession(socket)) return;
+      var timer = setTimeout(function() {
+        var idx = commandTimers.indexOf(timer);
+        if (idx !== -1) commandTimers.splice(idx, 1);
+        if (isCurrentSession(socket)) publishTelemetry();
+      }, 400);
+      commandTimers.push(timer);
+    }
+
     var prefix = pfx + '/command/';
     if (topic.indexOf(prefix) !== 0) return;
     var action = topic.substring(prefix.length);
@@ -5349,7 +5449,7 @@ function setupHomeAssistant() {
     if (action === 'screen') {
       var turnOff = (val.toUpperCase() === 'OFF');
       doControl(turnOff ? 'screenOff' : 'screenOn', null, function(r) {
-        if (r && r.ok) {
+        if (r && r.ok && isCurrentSession(socket)) {
           mqttClient.publish(stateScreenTopic, turnOff ? 'OFF' : 'ON', true);
         }
       });
@@ -5373,7 +5473,7 @@ function setupHomeAssistant() {
     if (action === 'mute') {
       doControl('mute', val.toUpperCase() === 'ON', function (r) {
         console.log('mqtt: mute set to ' + val + ', result: ' + JSON.stringify(r));
-        setTimeout(publishTelemetry, 400);
+        refreshTelemetry();
       });
       return;
     }
@@ -5381,14 +5481,14 @@ function setupHomeAssistant() {
     if (action === 'volume') {
       doControl('volume', num(val, 10), function (r) {
         console.log('mqtt: volume set to ' + val + ', result: ' + JSON.stringify(r));
-        setTimeout(publishTelemetry, 400);
+        refreshTelemetry();
       });
       return;
     }
 
     if (action === 'input') {
       doControl('input', val.toLowerCase().replace(/\s+/g, ''), function() {
-        setTimeout(publishTelemetry, 400);
+        refreshTelemetry();
       });
       return;
     }
@@ -5402,13 +5502,13 @@ function setupHomeAssistant() {
       var sch = (val.toLowerCase() === 'schedule' || val.toLowerCase() === 'on');
       doControl(sch ? 'refresherSchedule' : 'refresherCancel', null, function(r) {
         if (r && !r.ok) console.log('mqtt: refresher refused: ' + r.error);
-        setTimeout(publishTelemetry, 400);
+        refreshTelemetry();
       });
       return;
     }
 
     doControl(action, val, function() {
-      setTimeout(publishTelemetry, 400);
+      refreshTelemetry();
     });
   });
 
@@ -5417,22 +5517,21 @@ function setupHomeAssistant() {
     console.error('mqtt error:', err.message);
   });
 
-  /* A socket error destroys the socket, so 'close' follows it. The error text
-     is the part worth reporting, so it stands until the next connect. */
   mqttClient.on('close', function() {
+    clearCommandTimers();
+    // Preserve the last error detail until a fresh session succeeds.
     if (MQTT_STATUS.state !== 'error') mqttStatus('connecting', 'connection dropped, retrying');
   });
 
-  process.on('SIGTERM', function() {
-    if (mqttClient) mqttClient.disconnect();
-    process.exit(0);
-  });
-  process.on('SIGINT', function() {
-    if (mqttClient) mqttClient.disconnect();
-    process.exit(0);
-  });
+  var telemetryTimer = setInterval(publishTelemetry, intervalMs);
+  function shutdown() {
+    clearInterval(telemetryTimer);
+    clearCommandTimers();
+    mqttClient.disconnect(function() { process.exit(0); });
+  }
 
-  setInterval(publishTelemetry, intervalMs);
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
   mqttClient.connect();
 }
