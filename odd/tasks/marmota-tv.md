@@ -31,6 +31,8 @@ S19 (explicit profiles): "Los coeficientes deben ser configurables y permitir ca
 S20 (provenance): "Nunca presentes una estimación como una medición eléctrica real."
 S21 (model inputs): "APL de la señal." "Brillo OLED configurado." "Modo de imagen." "SDR, HDR o Dolby Vision." "Estado energético del televisor." "Visibilidad del panel." "Ahorro energético." "Limitación automática de brillo, cuando exista información disponible."
 
+S22 (dashboard estimate): "por eso, quiero que lo tenga y en el dashbaord se vea tambien".
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -51,6 +53,7 @@ T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; r
 T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
 T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
 T18 S18-S21 phase 6 — opt-in HTTP power estimate with matching profiles, freshness and provenance — commit: 1979d68. Independent local verdict passed; OLED and MQTT differential unchanged (4/4). No TV deployment or meter calibration.
+T19 S19,S20,S22 — show the existing experimental power estimate and provenance in the Metrics dashboard, with an unavailable state; no deployment.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

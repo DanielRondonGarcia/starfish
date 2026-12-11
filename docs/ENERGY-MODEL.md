@@ -36,6 +36,13 @@ not an electrical measurement. No estimate is made for standby, screen-off
 audio or the screen saver. The estimator reads the existing `tvpower`
 result and APL telemetry; it does not poll for another visibility reading.
 
+The dashboard's **System** tab (formerly **Metrics**) shows **Estimated
+power** below the system readouts. It displays watts from the existing stats
+refresh, labeled with either the experimental profile or the declared
+external-meter calibration. An unavailable estimate replaces the prior value
+rather than showing zero. To activate the estimate, keep signal APL telemetry
+enabled and configure a matching profile as described below.
+
 ### File configuration
 
 Set `energy` in the server's JSON config (for example, the file passed to

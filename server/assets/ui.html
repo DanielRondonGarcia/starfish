@@ -621,6 +621,13 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
     <div class="grp-sec" data-col="0">
       <div class="grp">System</div>
       <section class="readouts" id="readouts"></section>
+      <div class="cols">
+        <div>
+          <div class="lbl">Estimated power</div>
+          <div class="v num" id="estimated-power">Loading…</div>
+          <div class="sub" id="estimated-power-detail"></div>
+        </div>
+      </div>
     </div>
 
     <div class="grp-sec" id="luxblock" data-col="2" hidden>
@@ -1245,11 +1252,28 @@ function row(k, val, pct, sub, warn) {
   q('row-' + k).classList.toggle('hi', pct >= warn);
 }
 
+function renderEstimatedPower(estimate) {
+  let value = 'Unavailable';
+  let detail = 'Requires opt-in, a matching profile and a fresh sample.';
+  if (estimate && estimate.kind === 'experimental_power_estimate' &&
+      Number.isFinite(estimate.watts) && estimate.watts > 0) {
+    const calibration = estimate.calibration;
+    if (calibration === 'experimental' || calibration === 'declared_external_meter') {
+      value = estimate.watts.toFixed(1) + ' W';
+      detail = (calibration === 'experimental' ? 'Experimental profile' : 'Declared external-meter calibration') +
+        ' · Not a meter reading';
+    }
+  }
+  setIfChanged(q('estimated-power'), 'textContent', value);
+  setIfChanged(q('estimated-power-detail'), 'textContent', detail);
+}
+
 async function tick() {
   try {
     const r = await fetch(api('/api/stats'), { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status === 401 ? 'Unauthorised — token missing or wrong' : 'HTTP ' + r.status);
     const d = await r.json();
+    renderEstimatedPower(d.energy_estimate);
     document.body.classList.remove('stale');
     q('err').style.display = 'none';
     const firstData = !lastOk;
@@ -1564,6 +1588,7 @@ async function tick() {
     // so the columns are only worth filling once that has happened.
     if (firstData) relayout(true);
   } catch (e) {
+    renderEstimatedPower(null);
     document.body.classList.add('stale');
     if (Date.now() - lastOk > 6000) showErr(e.message || 'TV unreachable');
   }
