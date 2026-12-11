@@ -60,8 +60,9 @@ of this editor.
 `GET /api/energy-settings` returns only the projected `energy` section,
 `writable`, and `pendingRestart` (plus `ok`). It follows the dashboard's API
 access rules. `POST /api/energy-settings` takes the `energy` object itself:
-a boolean `enabled` and a `profiles` array. Saving requires `allowControl`,
-`allowAdmin`, and a valid configured token. Requests must be JSON (at most
+a boolean `enabled` and a `profiles` array. Saving requires `allowControl`
+and a valid configured token; `allowAdmin` is not needed, because estimating
+watts changes no TV hardware state. Requests must be JSON (at most
 16 KiB), with a same-origin `Origin` if one is sent. Unrecognized fields
 are not returned or saved. A missing, unreadable, or invalid configuration
 must be repaired outside the editor before it can be saved.

@@ -3669,7 +3669,7 @@ function energySettings(req, res) {
     return send(res, status, JSON.stringify({ ok: false, error: error }));
   }
   function reply(energy) {
-    return send(res, 200, JSON.stringify({ ok: true, energy: energy, writable: adminEnabled(),
+    return send(res, 200, JSON.stringify({ ok: true, energy: energy, writable: controlEnabled(),
       pendingRestart: JSON.stringify(energy) !== JSON.stringify(startupEnergy) }));
   }
   function readFailed() {
@@ -3681,8 +3681,11 @@ function energySettings(req, res) {
     try { saved = storedEnergy(readEnergyFile().energy); } catch (e) { return readFailed(); }
     return reply(saved);
   }
-  // The shared /api token gate has already run; adminEnabled also requires a configured token.
-  if (!adminEnabled()) return fail(403, 'energy settings require admin access');
+  // The shared /api token gate has already run. Estimating watts changes no TV
+  // hardware state, so the ordinary control gate applies; panel and host
+  // actions keep their separate admin gate.
+  var gate = controlGate('settings', 'http');
+  if (gate) return fail(403, gate);
   var origin = req.headers.origin;
   if (origin !== undefined && (!req.headers.host || origin !== 'http://' + req.headers.host)) {
     return fail(403, 'cross-origin request refused');

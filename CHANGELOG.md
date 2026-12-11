@@ -9,5 +9,5 @@ First pre-release of Marmota TV. Not yet installed or accepted on a TV; see [Com
 - Distinguish audio-only screen off from standby and remove the misleading AVS current reading.
 - Report signal APL and add opt-in experimental power estimates with explicit profile and calibration labels.
 - Discover power, luminance and diagnostics under the existing Home Assistant device. Invalidate stale readings before marking a reconnected bridge online.
-- Add live Energy Monitoring to the dashboard without storing history on the TV. The administrator-only profile editor is pending independent review; it does not restart the service on save.
+- Add live Energy Monitoring to the dashboard without storing history on the TV. The profile editor requires the ordinary control access; it does not restart the service on save and is pending independent review.
 - Add a single offline regression command and a separate hardware acceptance checklist.

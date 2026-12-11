@@ -353,16 +353,16 @@ function energyResponse(energy, writable, pendingRestart) {
 test('fresh energy settings are off and read-only', {}, function (s, done) {
   energyRequests(s, [
     ['GET', null, undefined, null, 200, energyResponse(energyOff, false, false)],
-    ['POST', null, energyEnabled, null, 403, energyError('energy settings require admin access')]
+    ['POST', null, energyEnabled, null, 403, energyError('read-only mode: controls are disabled in config')]
   ], function () { done(); });
 });
 
-test('a valid token without admin access cannot save energy settings', {
+test('a valid token with control access saves energy settings without admin access', {
   allowControl: true, token: 'energy-test-token'
 }, function (s, done) {
   energyRequests(s, [
-    ['GET', null, undefined, energyAuth, 200, energyResponse(energyOff, false, false)],
-    ['POST', null, energyEnabled, energyAuth, 403, energyError('energy settings require admin access')]
+    ['GET', null, undefined, energyAuth, 200, energyResponse(energyOff, true, false)],
+    ['POST', null, energyEnabled, energyAuth, 200, energyResponse(energyEnabled, true, true)]
   ], function () { done(); });
 });
 
