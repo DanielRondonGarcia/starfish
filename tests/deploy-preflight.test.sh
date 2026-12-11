@@ -38,6 +38,7 @@ case ${!#} in
     fi
     cmd=${!#}; node -r "$MOCK_FS" - "${cmd##* }" ;;
   *'[ -f /var/lib/marmota-tv/config.json ]'*) [ -n "${EXISTING:-}" ] ;;
+  *"cat > '"*) printf 'put:%s\n' "${!#}" >> "$TRACE" ;;
   *'refusing to update without a backup'*)
     printf 'ssh:backup\n' >> "$TRACE"
     if [ "${FAIL_BACKUP:-0}" = 1 ]; then echo 'mock: backup failed' >&2; exit 3; fi ;;
@@ -47,6 +48,11 @@ SH
 cat > "$tmp/bin/scp" <<'SH'
 #!/usr/bin/env bash
 printf 'scp:%s\n' "${!#}" >> "$TRACE"
+src=${@: -2:1}
+case ${!#} in
+  *tvwebctl|*/55-marmota-tv)
+    if [ -f "$src" ]; then echo "shell file sent by scp: ${!#}" >&2; exit 70; fi ;;
+esac
 case "${!#}" in
   */luminance.js)
     if [ "${FAIL_LUMINANCE:-0}" = 1 ]; then echo 'mock: luminance transfer failed' >&2; exit 71; fi ;;
@@ -152,5 +158,7 @@ absent '^scp:|tvwebctl restart|^curl:'
 unset FAIL_BACKUP
 run 0
 grep -qx 'ssh:backup' "$TRACE"
+grep -qx "put:cat > '/var/lib/marmota-tv/tvwebctl'" "$TRACE"
+grep -qx "put:cat > '/var/lib/webosbrew/init.d/55-marmota-tv'" "$TRACE"
 [ "$(grep -nx 'ssh:backup' "$TRACE" | head -1 | cut -d: -f1)" -lt "$(grep -n '^scp:' "$TRACE" | head -1 | cut -d: -f1)" ]
 printf '%s\n' '14 deploy preflight scenarios passed'

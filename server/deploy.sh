@@ -32,8 +32,14 @@ use_ssh() {
   ssh "${SSH_OPTS[@]}" "root@$TV" true >/dev/null 2>&1
 }
 
-# Copy required modules before replacing the entrypoint that loads them.
-FILES="luminance.js power-model.js tvwebctl assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
+# Shell scripts are streamed through tr instead of copied: a checkout on
+# Windows can give them CRLF endings, which the TV's shell cannot parse.
+put_script() {
+  tr -d '\r' < "$1" | ssh "${SSH_OPTS[@]}" "root@$TV" "cat > '$2'"
+}
+
+# Copy required modules before replacing the entrypoint that loads it.
+FILES="luminance.js power-model.js assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
 assets/fonts/OFL-Outfit.txt assets/fonts/OFL-Manrope.txt tvweb.js"
 
 # ---------------------------------------------------------------- ssh path
@@ -63,7 +69,7 @@ deploy_ssh() {
   if [ -n "$PERSIST" ]; then
     ssh "${SSH_OPTS[@]}" "root@$TV" 'mkdir -p /var/lib/webosbrew/init.d'
     # run-parts ignores filenames containing a dot, so the hook must not end .sh
-    scp "${SSH_OPTS[@]}" -q "$DIR/50-tvweb.sh" "root@$TV:/var/lib/webosbrew/init.d/55-marmota-tv"
+    put_script "$DIR/50-tvweb.sh" /var/lib/webosbrew/init.d/55-marmota-tv
     ssh "${SSH_OPTS[@]}" "root@$TV" 'chmod +x /var/lib/webosbrew/init.d/55-marmota-tv'
     echo "boot hook installed"
   fi
@@ -71,6 +77,7 @@ deploy_ssh() {
   # Restart via the on-TV control script. Doing this inline over ssh does not
   # work: any pkill pattern matching tvweb.js also matches the remote shell,
   # whose argv contains that path, so it kills itself first.
+  put_script "$DIR/tvwebctl" /var/lib/marmota-tv/tvwebctl
   ssh "${SSH_OPTS[@]}" "root@$TV" '
     chmod +x /var/lib/marmota-tv/tvwebctl
     /var/lib/marmota-tv/tvwebctl restart

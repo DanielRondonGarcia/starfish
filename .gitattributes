@@ -1,0 +1,5 @@
+# The TV's shell cannot parse CRLF; keep scripts LF in every checkout.
+*.sh text eol=lf
+server/tvwebctl text eol=lf
+server/50-tvweb.sh text eol=lf
+examples/mosquitto/acl text eol=lf
