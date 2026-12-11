@@ -300,7 +300,11 @@ energyCase('energy estimate defaults off with otherwise usable inputs', 'complet
   assert.ok(stats.video_luminance);
   noEstimate(stats);
 });
-energyCase('opt-in alone does not supply coefficients', 'complete', { enabled: true }, noEstimate);
+energyCase('opt-in alone estimates with the built-in uncalibrated profile', 'complete', { enabled: true }, function (stats) {
+  assert.strictEqual(stats.energy_estimate.kind, 'experimental_power_estimate');
+  assert.strictEqual(stats.energy_estimate.source, 'built-in uncalibrated profile');
+  assert.ok(stats.energy_estimate.watts > 0);
+});
 var energyEnabled = { enabled: true, profiles: [energyProfile] };
 energyCase('opt-in exposes a declared meter-calibrated estimate, not a reading', 'complete',
   energyEnabled, function (stats) {
@@ -387,9 +391,9 @@ test('energy settings require the API token and reject cross-origin, non-JSON an
 test('invalid energy settings never write even when disabled', {
   allowControl: true, allowAdmin: true, token: 'energy-test-token'
 }, function (s, done) {
-  var bad = energyError('invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (at least one to enable)');
+  var bad = energyError('invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (an empty list selects the built-in profile)');
   var inputs = [null, {}, { enabled: 'true', profiles: [energyProfile] },
-    { enabled: true, profiles: [] }, { enabled: true, profiles: [energyProfile, energyProfile] },
+    { enabled: true, profiles: [{}] }, { enabled: true, profiles: [energyProfile, energyProfile] },
     { enabled: false, profiles: [Object.assign({}, energyProfile, { gamma: 0 })] },
     { enabled: false, profiles: [Object.assign({}, energyProfile, { mode: { nested: 'standard' } })] }];
   energyRequests(s, inputs.map(function (body) {

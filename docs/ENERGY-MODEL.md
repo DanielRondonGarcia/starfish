@@ -48,15 +48,13 @@ matching profile.
 
 ### Dashboard and file configuration
 
-In **System → Energy Monitoring → Energy model settings**, each profile is
-a row of labelled fields; no JSON is typed in the dashboard. **Add profile for
-the current picture mode** creates a row for the picture mode, dynamic range
-and energy saving the TV reports at that moment, using uncalibrated starting
-values (55 W base, up to 100 W more, exponent 1). If a profile already covers
-that combination, the existing row is highlighted instead. A dynamic range the
-dashboard does not recognise cannot be added automatically. Rows are edited or
-removed individually; the API accepts the same structure shown under
-`profiles` below. **Enable experimental power estimate** is an explicit
+In **System → Energy Monitoring → Energy model settings**, the only control
+is the opt-in switch: no coefficients are shown or entered. With it on and no
+configured profiles, the estimate uses one built-in, uncalibrated profile for
+whatever picture mode, dynamic range and energy saving the TV is showing.
+Profiles configured through the API are kept as they are and used for their
+picture modes; the dashboard lists how many exist without editing them.
+**Enable experimental power estimate** is an explicit
 opt-in; profiles can be saved while it is off.
 **Save for next restart** updates only `energy` in the existing server config.
 It does not restart the server or change live estimates. Saved settings that
@@ -78,8 +76,8 @@ The `energy` section can also be set directly in the server's JSON config
 (for example, the file passed to `node server/tvweb.js --config /path/to/config.json`).
 File changes likewise take effect on restart.
 
-Illustrative coefficients only, not calibrated for any TV and not shipped
-as an active profile:
+Illustrative coefficients only, not calibrated for any TV. They match the
+built-in profile that `"enabled": true` with no profiles selects:
 
 ```json
 {
@@ -102,12 +100,12 @@ as an active profile:
 }
 ```
 
-Opt-in requires the JSON boolean `true` and 1–16 profiles; a disabled
-configuration can retain up to 16 valid profiles or use an empty array.
+Opt-in requires the JSON boolean `true` and 0–16 profiles; an empty list
+selects the built-in profile, and a disabled configuration keeps its profiles.
 Each profile must specify a unique, case-sensitive tuple of raw webOS picture mode,
 dynamic range (`sdr`, `hdr` or `dolbyHdr`), and energy-saving value. Mode
 and saving tokens use 1–64 ASCII letters, digits, underscores or hyphens.
-There are no wildcard profiles or inferred defaults. Invalid or duplicate
+The built-in profile applies to every picture mode, range and saving value the TV reports; it is not inferred from measurements. Invalid or duplicate
 profiles disable estimation. `baseW` must be positive, `gainW` nonnegative,
 their sum at most 1000 W, and `gamma` in [0.1, 5]. Endpoints are required
 numbers satisfying `0 <= aplMinPct < aplMaxPct <= 100`.

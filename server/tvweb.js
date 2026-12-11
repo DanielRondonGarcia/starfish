@@ -3713,7 +3713,7 @@ function energySettings(req, res) {
     catch (e) { return fail(400, 'malformed JSON'); }
     var energy = powerModel.validateConfig(body);
     if (!energy) {
-      return fail(400, 'invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (at least one to enable)');
+      return fail(400, 'invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (an empty list selects the built-in profile)');
     }
     var file;
     try { file = readEnergyFile(); } catch (e) { return readFailed(); }

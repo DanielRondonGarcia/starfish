@@ -25,10 +25,18 @@ function estimate(pct) { return create([profile()])(active, pic, sample(pct), no
 
 test('strict opt-in and explicit bounded profiles', function () {
   [undefined, null, {}, { enabled: 1, profiles: [profile()] },
-    { enabled: false, profiles: [profile()] }, { enabled: true },
-    { enabled: true, profiles: [] }].forEach(function (conf) {
+    { enabled: false, profiles: [profile()] },
+    { enabled: true, profiles: [{}] }].forEach(function (conf) {
     assert.strictEqual(model.create(conf), null);
   });
+  var automatic = model.create({ enabled: true });
+  var own = automatic(active, { returnValue: true, dimension: { dynamicRange: 'hdr' },
+    settings: { pictureMode: 'eco', energySaving: 'auto', backlight: 50 } }, sample(25), now);
+  assert.strictEqual(own.kind, 'experimental_power_estimate');
+  assert.strictEqual(own.calibration, 'experimental');
+  assert.strictEqual(own.source, 'built-in uncalibrated profile');
+  assert.strictEqual(own.profile.mode, 'eco');
+  assert.strictEqual(own.watts, 55 + 100 * 0.25 * 0.5);
   var profiles = [];
   for (var i = 0; i < 16; i++) profiles.push(profile({ mode: 'mode' + i }));
   assert.strictEqual(typeof create(profiles), 'function');

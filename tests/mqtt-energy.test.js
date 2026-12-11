@@ -187,7 +187,7 @@ test('discovery joins the existing device; blanking and missing APL invalidate r
   for (const id of ids) assert.ok(tv.messages(tv.configTopic(id)).every(packet => packet.payload));
 });
 
-for (const config of [{ enabled: false, profiles: [profile] }, { enabled: true, profiles: [] }]) {
+for (const config of [{ enabled: false, profiles: [profile] }, { enabled: true, profiles: [{}] }]) {
   test(`signal APL works with ${config.enabled ? 'invalid' : 'disabled'} estimation; opt-in configs are tombstoned`, async t => {
     const tv = await start(t, { energy: config });
     assert.ok(await discovery(tv, 'signal_apl'));

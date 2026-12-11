@@ -1,5 +1,7 @@
-/* Experimental model of active TV draw. It has no default coefficients. */
+/* Experimental model of active TV draw. Without user profiles it falls back
+ * to one built-in, uncalibrated profile for whatever the TV is showing. */
 var MAX_PROFILES = 16;
+var BUILT_IN = { baseW: 55, gainW: 100, gamma: 1, aplMinPct: 0, aplMaxPct: 100, calibration: 'experimental' };
 var MAX_WATTS = 1000;
 var MAX_SAMPLE_AGE_MS = 5000;
 
@@ -26,11 +28,12 @@ function isRecent(sample, now) {
 
 function validateConfig(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config) ||
-      typeof config.enabled !== 'boolean' || !Array.isArray(config.profiles) ||
-      config.profiles.length > MAX_PROFILES || (config.enabled && !config.profiles.length)) return null;
+      typeof config.enabled !== 'boolean' ||
+      (config.profiles !== undefined && !Array.isArray(config.profiles)) ||
+      (config.profiles && config.profiles.length > MAX_PROFILES)) return null;
   var keys = Object.create(null);
   var profiles = [];
-  for (var i = 0; i < config.profiles.length; i++) {
+  for (var i = 0; i < (config.profiles || []).length; i++) {
     var p = config.profiles[i];
     if (!p || !inRange(p.baseW, 0, MAX_WATTS) || p.baseW === 0 ||
         !inRange(p.gainW, 0, MAX_WATTS - p.baseW) || !inRange(p.gamma, 0.1, 5) ||
@@ -51,6 +54,7 @@ function create(config) {
   var validated = validateConfig(config);
   if (!validated) return null;
   var profiles = Object.create(null);
+  var automatic = validated.profiles.length === 0;
   validated.profiles.forEach(function (p) {
     profiles[profileKey(p.mode, p.dynamicRange, p.energySaving)] = p;
   });
@@ -65,13 +69,13 @@ function create(config) {
     var range = picture.dimension.dynamicRange;
     var saving = picture.settings.energySaving;
     var key = profileKey(mode, range, saving);
-    var p = key && profiles[key];
+    var p = key && (profiles[key] || (automatic && BUILT_IN));
     var backlight = picture.settings.backlight;
     if (typeof backlight === 'string' && /^\d+(?:\.\d+)?$/.test(backlight)) backlight = Number(backlight);
     if (!p || !inRange(backlight, 0, 100)) return null;
 
     var apl = Math.max(0, Math.min(1, (sample.aplPct - p.aplMinPct) / (p.aplMaxPct - p.aplMinPct)));
-    return {
+    var result = {
       kind: 'experimental_power_estimate',
       calibration: p.calibration === 'external-meter' ? 'declared_external_meter' : 'experimental',
       sampledAtMs: sample.sampledAtMs,
@@ -79,6 +83,8 @@ function create(config) {
       normalizedApl: apl,
       profile: { mode: mode, dynamicRange: range, energySaving: saving }
     };
+    if (p === BUILT_IN) result.source = 'built-in uncalibrated profile';
+    return result;
   };
 }
 

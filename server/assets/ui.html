@@ -462,13 +462,6 @@ button.pill[disabled]{cursor:default;opacity:.45}
 .energy-editor fieldset{border:0;min-width:0;margin-top:12px}
 .energy-opt-in{display:flex;align-items:center;gap:8px;margin-bottom:12px;color:var(--w80)}
 .energy-opt-in input{accent-color:rgb(var(--fg))}
-.energy-profiles{display:grid;gap:16px;max-width:840px;margin-bottom:12px}
-.energy-profile{border-top:1px solid var(--w12);padding-top:12px}
-.energy-profile-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;color:var(--w60);font-size:13px}
-.energy-profile.hi{outline:1px solid var(--w35);outline-offset:6px}
-#energy-settings-add{min-height:44px;padding:0 18px;margin-bottom:12px}
-.cfg-toggles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));
-  gap:8px;max-width:840px;margin-top:14px}
 /* State and switch to one side, the form it describes to the other. The left
    is sized to its content - a pill and a button - rather than to half the page. */
 .cfg-cols{display:grid;grid-template-columns:1fr;gap:clamp(26px,4vw,48px);align-items:start}
@@ -677,15 +670,10 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
               <input type="checkbox" id="energy-settings-enabled">
               <label for="energy-settings-enabled">Enable experimental power estimate</label>
             </div>
-            <div class="cfg-f">
-              <label id="energy-settings-profiles-label">Profiles</label>
-              <div class="energy-profiles" id="energy-settings-profiles" role="group" aria-labelledby="energy-settings-profiles-label"></div>
-              <p class="hint" id="energy-settings-empty" hidden>No profiles yet. Add one for the picture mode the TV is using now.</p>
-              <button type="button" id="energy-settings-add" disabled>Add profile for the current picture mode</button>
-              <p id="energy-settings-help" class="hint">One profile per combination of picture mode, dynamic range and energy saving;
-                up to 16. New profiles start from uncalculated starting values (55 W base, up to 100 W more, gamma 1).
-                Replace them with values fitted to an external meter before relying on them. Coefficients are not electrical measurements.</p>
-            </div>
+            <p class="hint" id="energy-settings-help">The estimate uses a built-in experimental profile for whatever picture mode,
+              dynamic range and energy saving the TV is showing. Its coefficients come from no measurement of this TV:
+              use them to compare scenes and settings, not as electricity readings.</p>
+            <p class="hint" id="energy-settings-profiles-note" hidden></p>
           </fieldset>
           <div class="cfg-save">
             <button id="energy-settings-save" type="submit" disabled>Save for next restart</button>
@@ -1360,21 +1348,14 @@ function renderSignalLuminance(sample) {
   const form = q('energy-settings-form');
   const fields = q('energy-settings-fields');
   const enabled = q('energy-settings-enabled');
-  const rows = q('energy-settings-profiles');
-  const empty = q('energy-settings-empty');
-  const add = q('energy-settings-add');
+  const note = q('energy-settings-profiles-note');
   const save = q('energy-settings-save');
   const message = q('energy-settings-status');
-  const token = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
-  const RANGES = { sdr: 'SDR', hdr: 'HDR', dolbyHdr: 'Dolby Vision' };
-  // Starting values only: they come from no measurement of this or any TV.
-  const START = { baseW: 55, gainW: 100, gamma: 1, aplMinPct: 0, aplMaxPct: 100, calibration: 'experimental' };
-  let loaded = false, writable = false, busy = false, draft = [], picture = null, unknownRange = null;
+  let loaded = false, writable = false, busy = false, profiles = [];
 
   function setBusy(value) {
     busy = value;
     fields.disabled = save.disabled = !writable || busy;
-    syncAdd();
   }
 
   function status(text, kind) {
@@ -1382,107 +1363,14 @@ function renderSignalLuminance(sample) {
     message.className = 'cfg-msg' + (kind ? ' ' + kind : '');
   }
 
-  const id = (i, name) => 'ep-' + i + '-' + name;
-  const input = (i, name, label, attrs, value) => `<div class="cfg-f"><label for="${id(i, name)}">${label}</label>` +
-    `<input id="${id(i, name)}" ${attrs} value="${esc(value)}"></div>`;
-  const choice = (i, name, label, options, value) => `<div class="cfg-f"><label for="${id(i, name)}">${label}</label>` +
-    `<select id="${id(i, name)}">${Object.keys(options).map(k =>
-      `<option value="${k}"${k === value ? ' selected' : ''}>${options[k]}</option>`).join('')}</select></div>`;
-  const NUMBER = 'type="number" step="any" required';
-
-  function row(p, i) {
-    const range = RANGES[p.dynamicRange] ? p.dynamicRange : 'sdr';
-    return `<fieldset class="energy-profile" id="ep-${i}" aria-labelledby="ep-${i}-title">
-      <div class="energy-profile-head"><span id="ep-${i}-title">Profile ${i + 1} &middot; ${esc(p.mode)} &middot; ${RANGES[range]} &middot; ${esc(p.energySaving)}</span>
-        <button type="button" class="pill" onclick="marmotaEnergyRemove(${i})">Remove</button></div>
-      <div class="cfg-grid">
-        ${input(i, 'mode', 'Picture mode', 'type="text" maxlength="64" required', p.mode)}
-        ${choice(i, 'dynamicRange', 'Dynamic range', RANGES, range)}
-        ${input(i, 'energySaving', 'Energy saving', 'type="text" maxlength="64" required', p.energySaving)}
-        ${input(i, 'baseW', 'Base power (W)', 'type="number" min="0.1" max="1000" step="any" required', p.baseW)}
-        ${input(i, 'gainW', 'Added power at full white (W)', 'type="number" min="0" max="1000" step="any" required', p.gainW)}
-        ${input(i, 'gamma', 'Curve exponent', 'type="number" min="0.1" max="5" step="any" required', p.gamma)}
-        ${input(i, 'aplMinPct', 'APL at zero added power (%)', 'type="number" min="0" max="100" step="any" required', p.aplMinPct)}
-        ${input(i, 'aplMaxPct', 'APL at full added power (%)', 'type="number" min="0" max="100" step="any" required', p.aplMaxPct)}
-        ${choice(i, 'calibration', 'Calibration', { experimental: 'Experimental', 'external-meter' : 'Fitted to an external meter' }, p.calibration)}
-      </div></fieldset>`;
-  }
-
-  function renderRows(highlight) {
-    draft = draft.map(p => Object.assign({}, p));
-    rows.innerHTML = draft.map(row).join('');
-    empty.hidden = draft.length > 0;
-    if (highlight >= 0 && rows.children[highlight]) {
-      const el = rows.children[highlight];
-      el.classList.add('hi');
-      if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-    }
-  }
-
-  function readRow(i) {
-    const get = name => q(id(i, name));
-    const num = name => Number(get(name).value);
-    return { mode: get('mode').value.trim(), dynamicRange: get('dynamicRange').value, energySaving: get('energySaving').value.trim(),
-      baseW: num('baseW'), gainW: num('gainW'), gamma: num('gamma'), aplMinPct: num('aplMinPct'), aplMaxPct: num('aplMaxPct'),
-      calibration: get('calibration').value };
-  }
-
-  const fieldOf = problem => /picture mode/i.test(problem) ? 'mode' : /energy saving/i.test(problem) ? 'energySaving' :
-    /curve/i.test(problem) ? 'gamma' : /APL/i.test(problem) ? 'aplMinPct' : /added power/i.test(problem) ? 'gainW' : 'baseW';
-
-  function checked(p) {
-    const watts = p.baseW + p.gainW;
-    if (!token(p.mode)) return 'Picture mode must be 1–64 letters, digits, underscores or hyphens.';
-    if (!token(p.energySaving)) return 'Energy saving must be 1–64 letters, digits, underscores or hyphens.';
-    if (!(p.baseW > 0)) return 'Base power must be above zero.';
-    if (!(p.gainW >= 0) || watts > 1000) return 'Added power must be zero or more, with at most 1000 W in total.';
-    if (!(p.gamma >= 0.1 && p.gamma <= 5)) return 'Curve exponent must be between 0.1 and 5.';
-    if (!(p.aplMinPct >= 0 && p.aplMinPct < p.aplMaxPct && p.aplMaxPct <= 100)) return 'The two APL values must be ordered between 0 and 100.';
-    return null;
-  }
-
-  // The live poll hands over the picture settings it already fetched; no extra request.
-  window.marmotaEnergyPicture = function (p) {
-    const range = Object.keys(RANGES).find(k => RANGES[k] === (p && p.dynamicRange));
-    picture = p && token(p.mode_raw) && token(p.energySaving) && range
-      ? { mode: p.mode_raw, dynamicRange: range, energySaving: p.energySaving } : null;
-    unknownRange = !range && p && token(p.mode_raw) ? String(p.dynamicRange || '') : null;
-    syncAdd();
-  };
-
-  function syncAdd() {
-    add.disabled = !loaded || !writable || busy || !picture;
-    add.title = picture ? '' : unknownRange
-      ? 'The TV reports a dynamic range this dashboard does not recognise (' + unknownRange + '); a profile cannot be added for it automatically.'
-      : 'Waiting for the TV to report its picture settings.';
-  }
-
-  window.marmotaEnergyRemove = function (i) {
-    if (busy || !draft[i]) return;
-    draft.splice(i, 1);
-    renderRows(-1);
-    status('Profile removed. Save to keep the change.');
-  };
-
-  function addFromCurrent() {
-    if (busy || !picture) return;
-    const same = p => p.mode === picture.mode && p.dynamicRange === picture.dynamicRange && p.energySaving === picture.energySaving;
-    const existing = draft.findIndex(same);
-    if (existing >= 0) {
-      renderRows(existing);
-      return status('Profile ' + (existing + 1) + ' already covers this picture mode.');
-    }
-    if (draft.length >= 16) return status('Up to 16 profiles are allowed.', 'bad');
-    draft.push(Object.assign({}, picture, START));
-    renderRows(-1);
-    status('Profile ' + draft.length + ' added for ' + picture.mode + ' with uncalibrated starting values. Save to keep it.');
-  }
-
+  // Profiles configured through the API are kept as they are and never edited here.
   function render(data) {
     enabled.checked = data.energy.enabled === true;
     writable = data.writable === true;
-    draft = data.energy.profiles.map(p => Object.assign({}, p));
-    renderRows(-1);
+    profiles = data.energy.profiles;
+    note.hidden = !profiles.length;
+    note.textContent = profiles.length + ' configured profile' + (profiles.length === 1 ? '' : 's') +
+      ' kept for ' + (profiles.length === 1 ? 'its' : 'their') + ' picture modes; other modes use the built-in profile.';
   }
 
   async function readResponse(response) {
@@ -1515,22 +1403,10 @@ function renderSignalLuminance(sample) {
     }
   });
 
-  add.addEventListener('click', addFromCurrent);
-
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!writable || busy) return;
-    const list = [];
-    for (let i = 0; i < draft.length; i++) {
-      const p = readRow(i), problem = checked(p);
-      if (problem) { q(id(i, fieldOf(problem))).focus(); return status('Profile ' + (i + 1) + ': ' + problem, 'bad'); }
-      if (list.some(x => x.mode === p.mode && x.dynamicRange === p.dynamicRange && x.energySaving === p.energySaving)) {
-        return status('Profile ' + (i + 1) + ' repeats a picture mode, dynamic range and energy saving combination.', 'bad');
-      }
-      list.push(p);
-    }
-    if (enabled.checked && !list.length) return status('Add at least one profile to enable the estimate.', 'bad');
-    const body = JSON.stringify({ enabled: enabled.checked, profiles: list });
+    const body = JSON.stringify({ enabled: enabled.checked, profiles: profiles });
     setBusy(true);
     status('Saving…');
     try {
@@ -1615,7 +1491,6 @@ async function tick() {
     const serverTime = Date.parse(r.headers && r.headers.get('Date'));
     const d = await r.json();
     renderEnergyMonitoring(d, request, now, receivedAt, serverTime);
-    if (window.marmotaEnergyPicture) window.marmotaEnergyPicture(d.picture);
     document.body.classList.remove('stale');
     q('err').style.display = 'none';
     const firstData = !lastOk;
