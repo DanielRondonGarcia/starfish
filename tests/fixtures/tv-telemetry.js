@@ -7,13 +7,40 @@ var fixture = process.env.TV_FIXTURE || '';
 var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver', fixture_apl: 'Active', fixture_apl_missing: 'Active' };
 var energy = /^fixture_energy_(.+)$/.exec(fixture);
 var readFile = fs.readFile;
+var writeFile = fs.writeFile;
+var mqttSample = 'active';
+var clockOffset = 0;
+if (fixture === 'fixture_energy_mqtt' || fixture === 'fixture_energy_mqtt_stale') {
+  var now = Date.now;
+  var interval = setInterval;
+  var publishTick;
+  Date.now = function () { return now() + clockOffset; };
+  global.setInterval = function (fn, delay) {
+    if (delay === 4321) { publishTick = fn; return; }
+    return interval.apply(this, arguments);
+  };
+  process.on('message', function (sample) {
+    mqttSample = sample;
+    clockOffset += 6000;
+    publishTick();
+  });
+  fs.writeFile = function (file, data, cb) {
+    if (file === '/var/run/marmota-tv.beat') return process.nextTick(cb);
+    return writeFile.apply(this, arguments);
+  };
+}
 var histogram = readFileSync(require('path').join(__dirname, 'histo0.txt'), 'utf8');
 fs.readFile = function (file, encoding, cb) {
   if (file !== '/proc/lg/pe/histo0' || fixture.indexOf('fixture_') !== 0) return readFile.apply(this, arguments);
   console.log('histogram read');
   process.nextTick(function () {
-    if (fixture === 'fixture_apl_missing') return cb(new Error('fixture histogram not available'));
+    if (fixture === 'fixture_apl_missing' || mqttSample === 'missing') {
+      return cb(new Error('fixture histogram not available'));
+    }
     cb(null, histogram);
+    // finishStats has built both values; advance time before the remaining
+    // async stats reads complete and MQTT has a chance to send them.
+    if (fixture === 'fixture_energy_mqtt_stale') clockOffset += 5000;
   });
 };
 if (fixture.indexOf('fixture_') === 0) {
@@ -24,7 +51,7 @@ if (fixture.indexOf('fixture_') === 0) {
     }
     if (file !== '/usr/bin/luna-send') return execFile.apply(this, arguments);
     var power = args.indexOf('luna://com.webos.service.tvpower/power/getPowerState') >= 0;
-    var state = energy ? (energy[1] === 'blanked' ? 'Screen Off' : 'Active') : states[fixture];
+    var state = energy ? (energy[1] === 'blanked' || mqttSample === 'blanked' ? 'Screen Off' : 'Active') : states[fixture];
     var response = power && state ? { returnValue: true, state: state } :
       { returnValue: false, state: 'Active' };
     if (power && energy) console.log('power state read');

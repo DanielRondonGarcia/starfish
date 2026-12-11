@@ -33,6 +33,11 @@ S21 (model inputs): "APL de la señal." "Brillo OLED configurado." "Modo de imag
 
 S22 (dashboard estimate): "por eso, quiero que lo tenga y en el dashbaord se vea tambien".
 
+S23 (device): "Aprovecha y mejora la implementación MQTT Discovery existente." "El televisor debe aparecer como un dispositivo unificado en Home Assistant."
+S24 (energy telemetry): "Home Assistant deberá poder calcular los kWh mediante la integración temporal de la potencia estimada." "No asumas que una desconexión MQTT representa consumo cero ni mantengas indefinidamente el último valor de potencia."
+S25 (MQTT lifecycle): "Availability topics." "Last Will and Testament." "Reconexión automática con backoff." "Manejo de estados desconocidos y no disponibles." "Publicación de configuraciones Discovery retenidas." "Prevención de datos obsoletos." "Compatibilidad con MQTT autenticado." "TLS cuando el runtime lo permita."
+S26 (broker guide): "Documenta el despliegue de Mosquitto mediante Docker Compose para instalaciones de Home Assistant Container, incluyendo autenticación, ACL y configuración de red."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -54,6 +59,9 @@ T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preser
 T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
 T18 S18-S21 phase 6 — opt-in HTTP power estimate with matching profiles, freshness and provenance — commit: 1979d68. Independent local verdict passed; OLED and MQTT differential unchanged (4/4). No TV deployment or meter calibration.
 T19 S19,S20,S22 — show the experimental estimate in Metrics → System — commits: 53c3bcb, e20436d. Verified rendering and failure/overlap behavior locally; no browser visual check or TV deployment.
+T20 S23,S24 phase 7 — add APL and opt-in power sensors on the existing device, with bounded, non-retained state and availability.
+T21 S25 phase 7 — MQTT session lifecycle, backoff, and stale state safeguards.
+T22 S26 phase 7 — Mosquitto Docker Compose documentation, restricted ACL and private access.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

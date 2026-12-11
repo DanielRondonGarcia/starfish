@@ -100,6 +100,31 @@ were read or any electrical sample was taken. `calibration` is
 the result then says `"declared_external_meter"`. The service cannot
 verify the declaration and never reports meter readings.
 
+### Home Assistant via MQTT
+
+MQTT Discovery adds **Signal APL** (%) to the existing TV device while
+`features.videoLuminance` is enabled. **Normalized APL** (%) and **Estimated
+Power** (W) also require a valid opt-in `energy` configuration. Restarting
+with estimation off or invalid removes the two model entities; disabling
+signal collection removes all three. Missing samples or a nonmatching
+picture profile make the affected sensors unavailable without removing them.
+
+The bridge sends non-retained JSON to `<topicPrefix>/energy` at the existing
+`mqtt.telemetryIntervalMs` cadence, using the same collection as ordinary
+telemetry. The `/telemetry` payload is unchanged. Energy values must be
+less than five seconds old at publication. Unavailable fields are `null`,
+not zero. Each sensor requires both an online bridge and a numeric sample;
+Home Assistant also expires the value after the interval rounded up to
+seconds plus five seconds (using the supported 1–600 second range).
+Estimated Power exposes the profile, calibration and sample timestamp as
+attributes; declared external-meter calibration is still an estimate.
+
+For an experimental kWh history, a Home Assistant **Integral** helper can
+use **Estimated Power** as its source, with the `k` metric prefix and an
+hours time unit. The helper integrates modeled watts, not measured draw.
+Missing samples and MQTT outages are gaps in observation, not periods of
+zero consumption.
+
 ### External meter calibration
 
 A plug-in wattmeter measuring the TV alone can supply reference readings.
@@ -121,5 +146,5 @@ limiting (ABL), logo dimming, ambient-light adjustments, thermal state,
 audio and system tasks can change draw at the same modeled inputs. There
 is no established quantitative ABL input for a correction here, and the
 APL timestamp cannot establish when the underlying frame reached the
-panel. The model is not suitable for billing, cumulative energy, or
-inferring consumption in an untested mode.
+panel. The model is not suitable for billing, accurate cumulative energy,
+or inferring consumption in an untested mode.

@@ -4121,6 +4121,13 @@ function setupHomeAssistant() {
   console.log('mqtt: device id "' + devId + '", topic prefix "' + pfx + '"');
   var statusTopic = pfx + '/status';
   var telemetryTopic = pfx + '/telemetry';
+  var energyTopic = pfx + '/energy';
+  var signalAplEnabled = !(CONFIG.features && CONFIG.features.videoLuminance === false);
+  var estimatedPowerEnabled = signalAplEnabled && !!estimatePower;
+  var intervalMs = CONFIG.mqtt.telemetryIntervalMs || 10000;
+  // Bound expiry using the supported settings range even for hand-edited files.
+  // Leave time for the next collection (which can take up to 4.5 seconds).
+  var energyExpiry = Math.ceil(Math.min(600000, Math.max(1000, Number(intervalMs) || 10000)) / 1000) + 5;
   var stateScreenTopic = pfx + '/state/screen';
   var cmdScreenTopic = pfx + '/command/screen';
   var cmdMuteTopic = pfx + '/command/mute';
@@ -4173,6 +4180,29 @@ function setupHomeAssistant() {
      */
     { type: 'select', id: 'screensaver_mode' }
   ];
+
+  function energySensor(id, name, unit, enabled) {
+    var payload = {
+      name: name,
+      state_topic: energyTopic,
+      value_template: '{{ value_json.' + id + ' }}',
+      unit_of_measurement: unit,
+      state_class: 'measurement',
+      expire_after: energyExpiry,
+      availability_mode: 'all',
+      availability: [
+        { topic: statusTopic, payload_available: 'online', payload_not_available: 'offline' },
+        { topic: energyTopic, payload_available: 'online', payload_not_available: 'offline',
+          value_template: "{{ 'online' if value_json." + id + " is number else 'offline' }}" }
+      ]
+    };
+    if (id === 'estimated_power') {
+      payload.device_class = 'power';
+      payload.json_attributes_topic = energyTopic;
+      payload.json_attributes_template = '{{ (value_json.energy_estimate or {}) | to_json }}';
+    }
+    return { type: 'sensor', id: id, payload: payload, enabled: enabled };
+  }
 
   function publishDiscovery() {
     for (var r = 0; r < RETIRED_ENTITIES.length; r++) {
@@ -5193,19 +5223,44 @@ function setupHomeAssistant() {
       entities = kept;
     }
 
+    entities.push(energySensor('signal_apl', 'Signal APL', '%', signalAplEnabled),
+                  energySensor('normalized_apl', 'Normalized APL', '%', estimatedPowerEnabled),
+                  energySensor('estimated_power', 'Estimated Power', 'W', estimatedPowerEnabled));
+
+    var published = 0;
     for (var i = 0; i < entities.length; i++) {
       var item = entities[i];
+      var discTopic = discPfx + '/' + item.type + '/' + devId + '/' + item.id + '/config';
+      if (item.enabled === false) {
+        mqttClient.publish(discTopic, '', true);
+        continue;
+      }
       var conf = item.payload;
       conf.unique_id = devId + '_' + item.id;
       conf.device = devInfo;
-      conf.availability_topic = statusTopic;
-      conf.payload_available = 'online';
-      conf.payload_not_available = 'offline';
-
-      var discTopic = discPfx + '/' + item.type + '/' + devId + '/' + item.id + '/config';
+      if (!conf.availability) {
+        conf.availability_topic = statusTopic;
+        conf.payload_available = 'online';
+        conf.payload_not_available = 'offline';
+      }
       mqttClient.publish(discTopic, JSON.stringify(conf), true);
+      published++;
     }
-    console.log('mqtt: published ' + entities.length + ' Home Assistant discovery entities');
+    console.log('mqtt: published ' + published + ' Home Assistant discovery entities');
+  }
+
+  function publishEnergy(s) {
+    if (!signalAplEnabled) return;
+    // collectStats can return a cached result, or finish after the sample expires.
+    var now = Date.now();
+    var apl = powerModel.isRecent(s.video_luminance, now) ? s.video_luminance : null;
+    var estimate = estimatedPowerEnabled && apl && powerModel.isRecent(s.energyEstimate, now) ? s.energyEstimate : null;
+    mqttClient.publish(energyTopic, {
+      signal_apl: apl ? apl.aplPct : null,
+      normalized_apl: estimate ? estimate.normalizedApl * 100 : null,
+      estimated_power: estimate ? estimate.watts : null,
+      energy_estimate: estimate
+    }, false);
   }
 
   var lastPicSig = '';
@@ -5259,6 +5314,7 @@ function setupHomeAssistant() {
         console.log('mqtt: set reported (' + cap + ') for the first time - republishing discovery');
         publishDiscovery();
       }
+      publishEnergy(s);
     });
   }
 
@@ -5376,7 +5432,6 @@ function setupHomeAssistant() {
     process.exit(0);
   });
 
-  var intervalMs = CONFIG.mqtt.telemetryIntervalMs || 10000;
   setInterval(publishTelemetry, intervalMs);
 
   mqttClient.connect();
