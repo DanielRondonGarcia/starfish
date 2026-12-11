@@ -48,6 +48,10 @@ S31 (tests): "Incorpora pruebas automatizadas utilizando fixtures reales anonimi
 S32 (evidence): "Distingue los resultados realmente observados de las pruebas simuladas o pendientes."
 S33 (documentation): "Adapta los archivos existentes en lugar de duplicarlos."
 
+S34 (lifecycle): "Instalación mediante SSH." "Actualización." "Inicio." "Detención." "Reinicio." "Estado." "Diagnóstico." "Desinstalación." "Rollback."
+S35 (backup): "Antes de cualquier migración o actualización, genera un respaldo de los archivos afectados."
+S36 (release): "Configura GitHub Actions para validación, pruebas y generación de releases reproducibles."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -77,6 +81,9 @@ T24 S27,S28 phase 8 — energy monitoring section with the existing theme and po
 T25 S19,S29,S30 phase 8 — authenticated Energy Monitoring editor for model profiles only; explicit save, validated configuration, read-only default, no automatic restart. Intervals and other features are separate settings.
 T26 S31,S32 phase 9 — offline regression command and hardware acceptance checklist — fc07dda; `bash scripts/test-local.sh` passed.
 T27 S33 phase 9 — architecture index and unreleased change log — 1362b14; local Markdown file links checked. Installation and reproducible releases remain phase 10.
+T28 S34,S35 phase 10 — backup before update, rollback, diagnose and uninstall — 7fbfe45; 6 lifecycle and 14 mock installer scenarios.
+T29 S36 phase 10 — reproducible archive with checksums; CI runs the offline suite; tag-triggered release workflow. Two local builds matched byte for byte; GitHub Actions itself and any release are untested and no tag was created.
+T30 S34 phase 10 — `docs/INSTALLATION.md` with install, update, rollback and uninstall commands.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
