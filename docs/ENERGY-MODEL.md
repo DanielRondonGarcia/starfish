@@ -48,9 +48,16 @@ matching profile.
 
 ### Dashboard and file configuration
 
-In **System → Energy Monitoring → Energy model settings**, the **Profiles**
-field takes the JSON array shown under `profiles` below. **Enable experimental
-power estimate** is an explicit opt-in; profiles can be saved while it is off.
+In **System → Energy Monitoring → Energy model settings**, each profile is
+a row of labelled fields; no JSON is typed in the dashboard. **Add profile for
+the current picture mode** creates a row for the picture mode, dynamic range
+and energy saving the TV reports at that moment, using uncalibrated starting
+values (55 W base, up to 100 W more, exponent 1). If a profile already covers
+that combination, the existing row is highlighted instead. A dynamic range the
+dashboard does not recognise cannot be added automatically. Rows are edited or
+removed individually; the API accepts the same structure shown under
+`profiles` below. **Enable experimental power estimate** is an explicit
+opt-in; profiles can be saved while it is off.
 **Save for next restart** updates only `energy` in the existing server config.
 It does not restart the server or change live estimates. Saved settings that
 differ from startup settings are marked as pending restart. Signal APL

@@ -52,6 +52,8 @@ S34 (lifecycle): "Instalación mediante SSH." "Actualización." "Inicio." "Deten
 S35 (backup): "Antes de cualquier migración o actualización, genera un respaldo de los archivos afectados."
 S36 (release): "Configura GitHub Actions para validación, pruebas y generación de releases reproducibles."
 
+S37 (no manual JSON): "no deberia de poner eso del json, sino que sea automatizado, el mismo"
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -84,6 +86,7 @@ T27 S33 phase 9 — architecture index and unreleased change log — 1362b14; lo
 T28 S34,S35 phase 10 — backup before update, rollback, diagnose and uninstall — 7fbfe45; 6 lifecycle and 14 mock installer scenarios.
 T29 S36 phase 10 — reproducible archive with checksums; CI runs the offline suite; tag-triggered release workflow. Two local builds matched byte for byte; GitHub Actions itself and any release are untested and no tag was created.
 T30 S34 phase 10 — `docs/INSTALLATION.md` with install, update, rollback and uninstall commands.
+T31 S29,S37 — dashboard builds energy profiles from form fields and the TV's current picture settings; no hand-written JSON; API unchanged.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

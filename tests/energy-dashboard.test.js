@@ -36,6 +36,8 @@ function dashboard(token = '') {
     const handlers = new Map();
     const node = {
       textContent, innerHTML: '',
+      focus() {},
+      children: [],
       dataset: {}, style: {},
       classList: {
         add: c => classes.add(c), remove: c => classes.delete(c),
@@ -51,13 +53,23 @@ function dashboard(token = '') {
   }
 
   function register(markup) {
-    for (const [, id, content] of markup.matchAll(/\bid="([^"$]+)"[^>]*>([^<]*)/g)) {
-      elements.set(id, element(content));
+    for (const m of markup.matchAll(/\bid="([^"$]+)"[^>]*>/g)) {
+      const tag = markup.slice(markup.lastIndexOf('<', m.index), m.index) + m[0], start = m.index + m[0].length;
+      const node = element(markup.slice(start, markup.indexOf('<', start)));
+      const value = /\bvalue="([^"]*)"/.exec(tag);
+      if (value) node.value = value[1];
+      if (/<select\b/.test(tag)) {
+        const options = markup.slice(start, markup.indexOf('</select>', start));
+        const selected = /<option value="([^"]*)"[^>]*\bselected\b/.exec(options);
+        node.value = (selected || /<option value="([^"]*)"/.exec(options) || [])[1];
+      }
+      elements.set(m[1], node);
     }
   }
   register(html.split('<script>')[0]);
   const body = element();
   const root = element();
+  const win = { innerWidth: 1000, addEventListener() {} };
   const state = elements.get('state');
   state.querySelector = () => element();
   elements.get('source').parentElement = element();
@@ -74,7 +86,7 @@ function dashboard(token = '') {
       body, documentElement: root, getElementById: id => elements.get(id) || null,
       querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
     },
-    window: { innerWidth: 1000, addEventListener() {} },
+    window: win,
     location: { href: 'http://dashboard.test/', search: '' }, URL, URLSearchParams,
     sessionStorage: { getItem: () => token },
     localStorage: { getItem: () => null, setItem() {} },
@@ -94,8 +106,13 @@ function dashboard(token = '') {
     }
   }, { filename: 'server/assets/ui.html' });
 
+  const profileRows = elements.get('energy-settings-profiles');
+  Object.defineProperty(profileRows, 'innerHTML', {
+    set(markup) { for (const id of elements.keys()) if (id.startsWith('ep-')) elements.delete(id); register(markup); },
+    get: () => ''
+  });
   return {
-    elements, intervals, requests, body, settingsRequests,
+    elements, intervals, requests, body, settingsRequests, win,
     settingsReply(status, data) {
       settingsReply = { ok: status >= 200 && status < 300, status, json: async () => data };
     },
@@ -311,8 +328,13 @@ function editor(page) {
   const get = id => page.elements.get('energy-' + id);
   const disclosure = get('settings');
   return {
-    fields: get('settings-fields'), enabled: get('settings-enabled'), profiles: get('settings-profiles'),
-    button: get('settings-save'), status: get('settings-status'),
+    fields: get('settings-fields'), enabled: get('settings-enabled'), rows: get('settings-profiles'),
+    add: get('settings-add'), empty: get('settings-empty'), button: get('settings-save'), status: get('settings-status'),
+    field(i, name) { return page.elements.get('ep-' + i + '-' + name); },
+    picture(picture) {
+      const base = stats(experimental, sample, active);
+      return page.refresh({ ...base, json: async () => ({ ...base.json(), picture }) });
+    },
     toggle(open) { disclosure.open = open; return disclosure.dispatch('toggle'); },
     submit: () => get('settings-form').dispatch('submit')
   };
@@ -326,7 +348,8 @@ test('energy editor opens on demand, remains unavailable or read-only without wr
   const page = dashboard();
   assert.deepEqual(page.settingsRequests, []);
   assert.match(html, /<label[^>]*for="energy-settings-enabled"[^>]*>Enable experimental power estimate/);
-  assert.match(html, /<textarea[^>]*id="energy-settings-profiles"[^>]*aria-describedby="energy-settings-help"[^>]*maxlength="16384"/);
+  assert.doesNotMatch(html.split('<script>')[0], /<textarea/);
+  assert.match(html, /<button[^>]*type="button"[^>]*id="energy-settings-add"[^>]*disabled/);
   assert.match(html, /<button[^>]*id="energy-settings-save"[^>]*disabled/);
   const form = editor(page);
   await form.toggle(true);
@@ -339,8 +362,13 @@ test('energy editor opens on demand, remains unavailable or read-only without wr
   await form.toggle(false);
   await form.toggle(true);
   assert.equal(form.status.textContent, 'Read-only. Saved settings apply after restart.');
-  assert.deepEqual(JSON.parse(form.profiles.value), [editorProfile]);
+  assert.equal(form.field(0, 'mode').value, 'cinema');
+  assert.equal(form.field(0, 'dynamicRange').value, 'sdr');
+  assert.equal(form.field(0, 'baseW').value, '20');
+  assert.equal(form.field(0, 'calibration').value, 'experimental');
+  assert.equal(form.empty.hidden, true);
   assert.equal(form.enabled.checked, false);
+  assert.equal(form.add.disabled, true);
   assert.equal(form.fields.disabled, true);
   assert.equal(form.button.disabled, true);
   await form.submit();
@@ -359,17 +387,18 @@ test('energy editor preserves drafts on failure and reports a save without updat
   await page.refresh(stats(experimental, sample, active));
   const live = page.energy();
   form.enabled.checked = true;
-  form.profiles.value = '{';
+  form.field(0, 'aplMinPct').value = '100';
   await form.submit();
-  assert.equal(form.status.textContent, 'Profiles must be a JSON array.');
+  assert.match(form.status.textContent, /^Profile 1: The two APL values/);
   assert.equal(page.settingsRequests.length, 1);
-  form.profiles.value = JSON.stringify([editorProfile]);
+  assert.equal(form.field(0, 'aplMinPct').value, '100');
+  form.field(0, 'aplMinPct').value = '0';
   page.settingsReply(400, { ok: false, error: 'Profile rejected by server.' });
   await form.submit();
   assert.equal(form.status.textContent, 'Profile rejected by server.');
   assert.equal(form.button.disabled, false);
   assert.equal(form.enabled.checked, true);
-  assert.equal(form.profiles.value, JSON.stringify([editorProfile]));
+  assert.equal(form.field(0, 'gainW').value, '80');
   page.settingsReply(200, editorResponse(true, true, true));
   await form.submit();
   assert.equal(form.status.textContent, 'Saved. Applies after restart.');
@@ -381,4 +410,52 @@ test('energy editor preserves drafts on failure and reports a save without updat
     ['/api/energy-settings?k=fixture%20token', 'POST', { enabled: true, profiles: [editorProfile] }],
     ['/api/energy-settings?k=fixture%20token', 'POST', { enabled: true, profiles: [editorProfile] }]
   ]);
+});
+
+test('profiles are added from the current picture mode without JSON and removed on request', async () => {
+  const page = dashboard('fixture token');
+  const form = editor(page);
+  page.settingsReply(200, editorResponse(true, true, false));
+  await form.toggle(true);
+  await form.picture({ mode_raw: 'eco', dynamicRange: 'SDR', energySaving: 'auto', backlight: 80 });
+  assert.equal(form.add.disabled, false);
+  await form.add.dispatch('click');
+  assert.equal(form.status.textContent, 'Profile 2 added for eco with uncalibrated starting values. Save to keep it.');
+  assert.equal(form.field(1, 'mode').value, 'eco');
+  assert.equal(form.field(1, 'dynamicRange').value, 'sdr');
+  assert.equal(form.field(1, 'energySaving').value, 'auto');
+  assert.equal(form.field(1, 'baseW').value, '55');
+  assert.equal(form.field(1, 'gamma').value, '1');
+  assert.equal(form.field(1, 'aplMaxPct').value, '100');
+  assert.equal(form.field(1, 'calibration').value, 'experimental');
+  assert.equal(page.requests.filter(([path]) => path.startsWith('/api/stats')).length, 2, 'no extra poll');
+
+  await form.add.dispatch('click');
+  assert.match(form.status.textContent, /^Profile 2 already covers/);
+  assert.equal(form.field(2, 'mode'), undefined);
+
+  await form.picture({ mode_raw: 'expert1', dynamicRange: 'HDR10', energySaving: 'off' });
+  assert.equal(form.add.disabled, true, 'an unrecognised dynamic range is not guessed');
+  assert.match(form.add.title, /does not recognise \(HDR10\)/);
+
+  page.win.marmotaEnergyRemove(0);
+  assert.equal(form.status.textContent, 'Profile removed. Save to keep the change.');
+  assert.equal(form.field(0, 'mode').value, 'eco');
+  assert.equal(form.field(1, 'mode'), undefined);
+});
+
+test('adding a profile waits for the TV to report its picture settings', async () => {
+  const page = dashboard('fixture token');
+  const form = editor(page);
+  page.settingsReply(200, { ok: true, writable: true, pendingRestart: false, energy: { enabled: false, profiles: [] } });
+  await form.toggle(true);
+  assert.equal(form.empty.hidden, false);
+  assert.equal(form.field(0, 'mode'), undefined);
+  await page.refresh(stats(experimental, sample, active));
+  assert.equal(form.add.disabled, true);
+  await form.picture({ mode_raw: 'cinema', dynamicRange: 'Dolby Vision', energySaving: 'auto' });
+  await form.add.dispatch('click');
+  assert.equal(form.field(0, 'mode').value, 'cinema');
+  assert.equal(form.field(0, 'dynamicRange').value, 'dolbyHdr');
+  assert.equal(form.empty.hidden, true);
 });
