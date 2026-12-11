@@ -7,6 +7,9 @@
 #
 # Usage: ./deploy.sh [tv-host] [--persist]
 #   --persist  also install the boot hook so it survives a reboot
+#
+# An existing install is backed up on the TV first (tvwebctl backup); restore
+# it with tvwebctl rollback.
 
 set -e
 
@@ -36,6 +39,17 @@ assets/fonts/OFL-Outfit.txt assets/fonts/OFL-Manrope.txt tvweb.js"
 # ---------------------------------------------------------------- ssh path
 deploy_ssh() {
   echo "deploying to $TV over ssh ..."
+  # Back up an existing install before replacing anything. The installed
+  # tvwebctl may predate the backup command, so only a known failure aborts.
+  if ! ssh "${SSH_OPTS[@]}" "root@$TV" '
+    ctl=/var/lib/marmota-tv/tvwebctl
+    [ -f /var/lib/marmota-tv/tvweb.js ] || exit 0
+    if [ -x "$ctl" ] && grep -q "^  backup)" "$ctl"; then exec "$ctl" backup; fi
+    echo "installed tvwebctl has no backup command; refusing to update without a backup" >&2
+    exit 3'; then
+    echo "backup failed; nothing was replaced." >&2
+    exit 1
+  fi
   ssh "${SSH_OPTS[@]}" "root@$TV" 'mkdir -p /var/lib/marmota-tv/assets/fonts'
   for f in $FILES; do
     scp "${SSH_OPTS[@]}" -q "$DIR/$f" "root@$TV:/var/lib/marmota-tv/$f"

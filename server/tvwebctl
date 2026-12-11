@@ -7,23 +7,31 @@
 # very command (its argv contains the path), so the shell kills itself before
 # starting anything. Inside a script, the shell's argv is just this file.
 #
-# Usage: tvwebctl {start|stop|restart|status|watch}
+# Usage: tvwebctl {start|stop|restart|status|watch|backup|rollback|diagnose|uninstall [--purge]}
 
-APP=/var/lib/marmota-tv/tvweb.js
-LOG=/var/lib/marmota-tv/tvweb.log
-PIDFILE=/var/run/marmota-tv.pid
-WATCHPID=/var/run/marmota-tv.watch.pid
-BEAT=/var/run/marmota-tv.beat
+# The MARMOTA_* overrides exist for the local tests; on the TV none is set.
+ROOT=${MARMOTA_ROOT:-/var/lib/marmota-tv}
+RUN=${MARMOTA_RUN:-/var/run}
+HOOK=${MARMOTA_HOOK:-/var/lib/webosbrew/init.d/55-marmota-tv}
+NODE=${MARMOTA_NODE:-/usr/bin/node}
+APP=$ROOT/tvweb.js
+LOG=$ROOT/tvweb.log
+PIDFILE=$RUN/marmota-tv.pid
+WATCHPID=$RUN/marmota-tv.watch.pid
+BEAT=$RUN/marmota-tv.beat
 # Restarts are recorded here rather than in $LOG, which start_app truncates -
 # a watchdog whose evidence is erased by its own restart is no use.
-RESTARTS=/var/lib/marmota-tv/tvweb.restarts
-NODE=/usr/bin/node
+RESTARTS=$ROOT/tvweb.restarts
+BACKUPS=$ROOT/backups
+# Two backups cover a bad update and the one before it; flash space is finite.
+KEEP=2
+RUNTIME="tvweb.js luminance.js power-model.js tvwebctl assets"
 
 # SAM-era defaults give an unlimited core size with core_pattern "core", so a
 # crash would leave a 160-290 MB dump in the install directory. Inherited by
 # the server and the watchdog.
 ulimit -c 0 2>/dev/null
-SELF=$(readlink -f "$0" 2>/dev/null || echo /var/lib/marmota-tv/tvwebctl)
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$ROOT/tvwebctl")
 
 # How long the heartbeat may go unwritten before the server is considered
 # wedged. The server writes it every 20s, so this is five missed beats - long
@@ -44,7 +52,7 @@ stop_app() {
 start_app() {
   [ -x "$NODE" ] || { echo "node not found at $NODE"; exit 1; }
   [ -f "$APP" ]  || { echo "not installed: $APP"; exit 1; }
-  chmod 600 /var/lib/marmota-tv/config.json 2>/dev/null
+  chmod 600 "$ROOT/config.json" 2>/dev/null
   # Keep the current and the previous run's log, nothing older.
   [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
   # The restart record is appended forever otherwise; the last 50 suffice.
@@ -63,6 +71,81 @@ stop_watch() {
 
 start_watch() {
   start-stop-daemon -S -b -m -p "$WATCHPID" -x /bin/sh -- -c "exec $SELF watch"
+}
+
+# Copies what an update replaces: runtime, config and boot hook. A failure
+# removes the partial copy and returns non-zero so the update does not start.
+backup() {
+  [ -f "$APP" ] || { echo "nothing installed to back up"; return 0; }
+  mkdir -p "$BACKUPS" || return 1
+  dest="$BACKUPS/$(date +%Y%m%d%H%M%S)-$$"
+  mkdir "$dest" || return 1
+  for f in $RUNTIME config.json; do
+    [ -e "$ROOT/$f" ] || continue
+    cp -a "$ROOT/$f" "$dest/" || { rm -rf "$dest"; echo "backup failed: $f" >&2; return 1; }
+  done
+  if [ -f "$HOOK" ]; then
+    cp -a "$HOOK" "$dest/boot-hook" || { rm -rf "$dest"; echo "backup failed: boot hook" >&2; return 1; }
+  fi
+  ls -1 "$BACKUPS" | sort -r | tail -n +$((KEEP + 1)) | while read -r old; do
+    case "$old" in [0-9]*-[0-9]*) rm -rf "$BACKUPS/$old" ;; esac
+  done
+  echo "backup: $dest"
+}
+
+latest_backup() {
+  ls -1 "$BACKUPS" 2>/dev/null | grep -E '^[0-9]+-[0-9]+$' | sort -r | head -1
+}
+
+# Restores the newest backup. Each file is removed before it is copied back, so
+# this script's running copy keeps its old inode. A config absent from the
+# backup is left as it is rather than deleted.
+rollback() {
+  latest=$(latest_backup)
+  [ -n "$latest" ] || { echo "no backup to restore" >&2; return 1; }
+  src="$BACKUPS/$latest"
+  stop_watch; stop_app
+  for f in $RUNTIME; do
+    [ -e "$src/$f" ] || continue
+    rm -rf "$ROOT/$f" && cp -a "$src/$f" "$ROOT/" || { echo "rollback failed: $f" >&2; return 1; }
+  done
+  if [ -e "$src/config.json" ]; then
+    rm -f "$ROOT/config.json" && cp -a "$src/config.json" "$ROOT/config.json" || return 1
+  fi
+  if [ -f "$src/boot-hook" ]; then cp -a "$src/boot-hook" "$HOOK" || return 1
+  else rm -f "$HOOK"
+  fi
+  echo "restored $src"
+  start_app; start_watch
+}
+
+# Read-only summary. Prints no configuration values: broker credentials live
+# in config.json.
+diagnose() {
+  echo "version: $(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" "$APP" 2>/dev/null | head -1)"
+  echo "node: $("$NODE" --version 2>/dev/null || echo missing)"
+  "$SELF" status
+  if [ -f "$HOOK" ]; then echo "boot hook: $HOOK"; else echo "boot hook: not installed"; fi
+  echo "backups: $(ls -1 "$BACKUPS" 2>/dev/null | grep -cE '^[0-9]+-[0-9]+$')"
+  echo "hosts mount: $(grep -w /etc/hosts /proc/mounts 2>/dev/null | cut -d' ' -f1,3 || true)"
+  echo "disk: $(du -sk "$ROOT" 2>/dev/null | cut -f1) KiB in $ROOT"
+  if [ -f "$LOG" ]; then
+    echo "--- last log lines"
+    tail -10 "$LOG"
+  fi
+}
+
+# Removes only this install. Config and backups stay unless --purge is given.
+uninstall() {
+  stop_watch; stop_app
+  rm -f "$HOOK"
+  if [ "$1" = "--purge" ]; then
+    rm -rf "$ROOT"
+    echo "removed $ROOT and the boot hook"
+  else
+    for f in $RUNTIME tvweb.log tvweb.log.1 tvweb.restarts; do rm -rf "$ROOT/$f"; done
+    echo "removed the runtime and boot hook; kept $ROOT/config.json and $BACKUPS"
+  fi
 }
 
 # The watchdog loop. Runs as its own detached process; restarts only the app,
@@ -113,6 +196,10 @@ case "$1" in
   stop)    stop_watch; stop_app ;;
   restart) stop_watch; stop_app; sleep 1; start_app; start_watch ;;
   watch)   watch_loop ;;
+  backup)  backup ;;
+  rollback) rollback ;;
+  diagnose) diagnose ;;
+  uninstall) uninstall "$2" ;;
   status)
     if [ -f "$PIDFILE" ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; then
       echo "running (pid $(cat $PIDFILE))"
@@ -129,5 +216,5 @@ case "$1" in
       echo "watchdog not running"
     fi
     [ -s "$RESTARTS" ] && echo "last restart: $(tail -1 "$RESTARTS")" ;;
-  *) echo "usage: $0 {start|stop|restart|status|watch}"; exit 2 ;;
+  *) echo "usage: $0 {start|stop|restart|status|watch|backup|rollback|diagnose|uninstall [--purge]}"; exit 2 ;;
 esac

@@ -38,6 +38,9 @@ case ${!#} in
     fi
     cmd=${!#}; node -r "$MOCK_FS" - "${cmd##* }" ;;
   *'[ -f /var/lib/marmota-tv/config.json ]'*) [ -n "${EXISTING:-}" ] ;;
+  *'refusing to update without a backup'*)
+    printf 'ssh:backup\n' >> "$TRACE"
+    if [ "${FAIL_BACKUP:-0}" = 1 ]; then echo 'mock: backup failed' >&2; exit 3; fi ;;
   *) exit 0 ;;
 esac
 SH
@@ -141,4 +144,13 @@ expected_order=$(printf '%s\n' \
   'scp:root@mock-tv:/var/lib/marmota-tv/power-model.js' \
   'scp:root@mock-tv:/var/lib/marmota-tv/tvweb.js')
 [ "$(grep -E '^scp:.*(power-model|tvweb)\.js$' "$TRACE")" = "$expected_order" ]
-printf '%s\n' '12 deploy preflight scenarios passed'
+unset FAIL_LUMINANCE FAIL_POWER_MODEL
+export FAIL_BACKUP=1 EXISTING='{"port":8100}' BUSY_PORT=8090
+run 1
+grep -Fx 'backup failed; nothing was replaced.' "$tmp/stderr"
+absent '^scp:|tvwebctl restart|^curl:'
+unset FAIL_BACKUP
+run 0
+grep -qx 'ssh:backup' "$TRACE"
+[ "$(grep -nx 'ssh:backup' "$TRACE" | head -1 | cut -d: -f1)" -lt "$(grep -n '^scp:' "$TRACE" | head -1 | cut -d: -f1)" ]
+printf '%s\n' '14 deploy preflight scenarios passed'
