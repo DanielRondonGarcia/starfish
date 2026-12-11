@@ -9,6 +9,7 @@ var energy = /^fixture_energy_(.+)$/.exec(fixture);
 var readFile = fs.readFile;
 var writeFile = fs.writeFile;
 var mqttSample = 'active';
+exports.setMqttSample = function (sample) { mqttSample = sample; };
 var clockOffset = 0;
 if (fixture === 'fixture_energy_mqtt' || fixture === 'fixture_energy_mqtt_stale') {
   var now = Date.now;
@@ -49,9 +50,18 @@ if (fixture.indexOf('fixture_') === 0) {
       console.log('unexpected mount mutation: ' + file);
       return process.nextTick(function () { cb(null, ''); });
     }
+    if (fixture === 'fixture_energy_lifecycle' && file === '/bin/df' && args[1] === '/mnt/lg/appstore') {
+      if (mqttSample === 'unknown') return process.nextTick(cb, new Error('fixture df unavailable'));
+      var mount = mqttSample === 'parent' ? '/mnt/lg' : '/mnt/lg/appstore';
+      var usage = mqttSample === 'blanked' ? '0 8192 0%' : '2048 6144 25%';
+      return process.nextTick(cb, null, 'Filesystem 1K-blocks Used Available Use% Mounted on\n' +
+        '/dev/fixture 8192 ' + usage + ' ' + mount + '\n');
+    }
     if (file !== '/usr/bin/luna-send') return execFile.apply(this, arguments);
     var power = args.indexOf('luna://com.webos.service.tvpower/power/getPowerState') >= 0;
     var state = energy ? (energy[1] === 'blanked' || mqttSample === 'blanked' ? 'Screen Off' : 'Active') : states[fixture];
+    if (fixture === 'fixture_energy_lifecycle' && mqttSample === 'unknown') state = 'Firmware-specific';
+    if (fixture === 'fixture_energy_lifecycle' && mqttSample === 'parent') state = 'Active Standby';
     var response = power && state ? { returnValue: true, state: state } :
       { returnValue: false, state: 'Active' };
     if (power && energy) console.log('power state read');
@@ -81,6 +91,7 @@ if (fixture.indexOf('fixture_') === 0) {
     process.nextTick(function () { cb(null, JSON.stringify(response)); });
   };
   fs.existsSync = function (file) {
+    if (fixture === 'fixture_energy_lifecycle' && file === '/proc/lg/pm/temperature') return true;
     if (fixture === 'fixture_foreign_mounts' &&
         /^\/var\/lib\/marmota-tv\/(adblock_enabled|adblock_hosts|screensaver)$/.test(file)) return true;
     return existsSync.apply(this, arguments);
@@ -91,6 +102,16 @@ if (fixture.indexOf('fixture_') === 0) {
       if (file === '/proc/mounts') return 'tmpfs /etc/hosts tmpfs rw 0 0\n' +
         'tmpfs /usr/palm/applications/com.webos.app.screensaver tmpfs rw 0 0\n';
       if (file === '/proc/self/mountinfo') return '34 1 0:20 / /etc/hosts rw - tmpfs tmpfs rw\n';
+    }
+    if (fixture === 'fixture_energy_lifecycle') {
+      if (file === '/proc/lg/pm/temperature') return '44';
+      if (file === '/proc/lg/pm/frequency') return mqttSample === 'unknown' ? 'invalid' :
+        mqttSample === 'blanked' ? '1200' : '1200000';
+      if (file === '/sys/devices/system/cpu/online') {
+        if (mqttSample === 'unknown') throw new Error('fixture CPU indexes unavailable');
+        return mqttSample === 'parent' ? '0,invalid,2' : '0,2,8';
+      }
+      if (file === '/proc/lg/pm/status') return 'cpu_num: 3\nload: 0 65 37 7 8 9 10 11 99\n';
     }
     if (file === '/proc/lg/pm/status') {
       return 'cpuavs_current(mA): 71\ncoreavs_current(mA): 177\n';

@@ -107,8 +107,20 @@ energy sensors require an online bridge and numeric data, and expire after
 the configured interval rounded up to seconds plus five seconds (15 seconds
 at the default interval). The bridge has an offline Last Will and uses
 jittered exponential retries, capped at 30 seconds and reset on connection.
-The energy expiry
-rule does not cover older telemetry sensors or retained screen state.
+Older telemetry sensors and retained screen state do not use this expiry rule.
+
+The read-only CPU clock, per-core load, app storage used, TV power state and
+panel visibility entities use non-retained `lgtv/telemetry` on the same device.
+They require an online bridge and a known value, and expire after the same
+bounded interval as the energy sensors (6–605 seconds). A stats timeout marks
+these entities unavailable rather than replaying their previous values.
+
+Per-core entities are limited to CPU indexes 0–7. Offline cores and load
+slots without a confirmed index are unavailable. App storage used requires a
+valid `/mnt/lg/appstore` mount sample from the last minute. Panel visibility
+follows the known `tvpower` states: **Screen off** means the TV can still play
+audio, while the panel is not visible. An unrecognized state makes both power
+state and panel visibility unavailable.
 
 ---
 
@@ -210,10 +222,15 @@ of Unknowns and a cable error count of zero.
 | `sensor` | `sensor.lg_tv_tcon_firmware` | TCON Firmware | Timing Controller FPGA firmware version |
 | `sensor` | `sensor.lg_tv_soc_temperature` | SoC Temperature | TV processor temperature (`°C`) |
 | `sensor` | `sensor.lg_tv_cpu_usage` | CPU Usage | Real-time CPU load (`%`) |
+| `sensor` | `sensor.lg_tv_cpu_clock` | CPU Clock | Reported CPU frequency (`MHz`) |
+| `sensor` | `sensor.lg_tv_cpu_core_0_load` … `sensor.lg_tv_cpu_core_7_load` | CPU Core Load | Load for each confirmed online CPU index (`%`) |
 | `sensor` | `sensor.lg_tv_gpu_clock` | GPU Clock | Real-time GPU frequency (`MHz`) |
 | `sensor` | `sensor.lg_tv_memory_usage` | Memory Usage | System RAM usage (`%`) |
 | `sensor` | `sensor.lg_tv_swap_usage` | Swap Usage | Swap usage (`%`), backed by zram or a flash partition depending on the set |
-| `sensor` | `sensor.lg_tv_app_storage_free` | App Storage Free | Available storage on `/media/developer` (`GB`) |
+| `sensor` | `sensor.lg_tv_app_storage_free` | App Storage Free | Available app storage (`GB`) |
+| `sensor` | `sensor.lg_tv_app_storage_used` | App Storage Used | Used capacity on `/mnt/lg/appstore` (`%`) |
+| `sensor` | `sensor.lg_tv_tv_power_state` | TV Power State | Known TV power state, including screen-off audio and standby |
+| `binary_sensor` | `binary_sensor.lg_tv_panel_visible` | Panel Visible | Whether the current TV power state indicates a visible panel |
 | `sensor` | `sensor.lg_tv_ambient_light` | Ambient Light | Ambient room illuminance (`lux`, if sensor present) |
 | `sensor` | `sensor.lg_tv_wifi_signal` | Wi-Fi Signal | Wi-Fi signal strength (`dBm`) |
 | `sensor` | `sensor.lg_tv_download_rate` | Download Rate | Live network throughput (`kB/s`) |

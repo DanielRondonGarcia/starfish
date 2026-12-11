@@ -8,15 +8,19 @@ const path = require('node:path');
 
 const status = 'lifecycle/status';
 const unavailable = { signal_apl: null, normalized_apl: null, estimated_power: null, energy_estimate: null };
+const telemetryTopic = 'lifecycle/telemetry';
+const emptyDiagnostics = { cpu_clock: null, app_storage_used: null, tv_power_state: null, panel_visible: null,
+  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`cpu_core_${i}_load`, null])) };
 
 if (process.env.TV_FIXTURE === 'fixture_energy_lifecycle' && process.send) installFixture();
 else registerTests();
 
 function installFixture() {
-  require('./fixtures/tv-telemetry');
+  const fixture = require('./fixtures/tv-telemetry');
   const cp = require('node:child_process');
   const mockLuna = cp.execFile;
-  cp.execFile = (file, args, options, cb) => file === '/usr/bin/luna-send'
+  cp.execFile = (file, args, options, cb) => file === '/usr/bin/luna-send' ||
+    (file === '/bin/df' && args[1] === '/mnt/lg/appstore')
     ? mockLuna(file, args, options, cb)
     : process.nextTick(cb, new Error('unsupported fixture command'));
   const read = fs.readFile;
@@ -60,7 +64,13 @@ function installFixture() {
     }
     clock = end;
   }
-  process.on('message', ({ id, ms, sample, jitter, signal }) => {
+  process.on('message', ({ id, ms, jump, sample, jitter, signal, metrics }) => {
+    if (metrics !== undefined) fixture.setMqttSample(metrics);
+    if (jump !== undefined) {
+      // Age the wall-clock storage cache without running MQTT keepalives.
+      clock += jump;
+      for (const timer of timers.values()) timer.at += jump;
+    }
     if (ms !== undefined) advance(ms);
     if (jitter !== undefined) random = jitter;
     if (sample === 'hold') hold = true;
@@ -309,13 +319,111 @@ function registerTests() {
     assert.equal(tv.stderr(), '');
   });
 
+  test('read-only diagnostics share the existing device and distinguish observed values from unknowns', async t => {
+    const tv = await start(t);
+    const conn = await tv.connect(1);
+    ack(conn);
+    const discovery = (id, type = 'sensor') => `homeassistant/${type}/fixture/${id}/config`;
+    for (const id of Object.keys(emptyDiagnostics)) {
+      const topic = discovery(id, id === 'panel_visible' ? 'binary_sensor' : 'sensor');
+      const config = JSON.parse(await tv.pub(conn, topic));
+      assert.equal(conn.packets.find(p => publication(p, topic)).header, 0x31);
+      assert.equal(config.unique_id, 'fixture_' + id);
+      assert.deepEqual(config.device.identifiers, ['fixture']);
+      assert.equal(config.state_topic, telemetryTopic);
+      assert.equal(config.command_topic, undefined);
+      assert.equal(config.expire_after, 10);
+      assert.equal(config.availability_mode, 'all');
+      assert.deepEqual(config.availability[0], {
+        topic: status, payload_available: 'online', payload_not_available: 'offline'
+      });
+      const field = 'value_json.diagnostics.' + id;
+      const kind = id === 'panel_visible' || id === 'tv_power_state' ? 'string' : 'number';
+      assert.equal(config.value_template, '{{ ' + field + ' }}');
+      assert.deepEqual(config.availability[1], { topic: telemetryTopic, payload_available: 'online',
+        payload_not_available: 'offline',
+        value_template: "{{ 'online' if " + field + " is " + kind + " else 'offline' }}" });
+      if (kind === 'number') {
+        assert.equal(config.state_class, 'measurement');
+        assert.equal(config.unit_of_measurement, id === 'cpu_clock' ? 'MHz' : '%');
+      }
+    }
+    for (const id of ['active_app', 'cpu_load', 'soc_temperature', 'oled_light', 'memory_usage',
+      'oled_panel_hours', 'app_storage_free']) {
+      const config = JSON.parse(await tv.pub(conn, discovery(id)));
+      assert.equal(config.unique_id, 'fixture_' + id);
+      assert.equal(config.state_topic, telemetryTopic);
+      assert.equal(config.availability_topic, status);
+      assert.equal(config.expire_after, undefined);
+    }
+    const telemetry = async n => JSON.parse(await tv.pub(conn, telemetryTopic, n));
+    const first = await telemetry(1);
+    assert.equal(conn.packets.find(p => publication(p, telemetryTopic)).header, 0x30);
+    assert.deepEqual(first.cores, [0, 37, 99]);
+    assert.equal(first.load, 45);
+    assert.deepEqual(first.diagnostics, { ...emptyDiagnostics, cpu_clock: 1200, app_storage_used: 25,
+      tv_power_state: 'On', panel_visible: 'ON', cpu_core_0_load: 0, cpu_core_2_load: 37 });
+    assert.equal(await tv.pub(conn, 'lifecycle/state/screen'), 'ON');
+
+    await tv.act({ jump: 60000, metrics: 'unknown', sample: 'tick' });
+    const unknown = await telemetry(2);
+    assert.deepEqual(unknown.cores, [0, 65, 37]); // Legacy count fallback remains unchanged.
+    assert.equal(unknown.appStorage.pct, 25); // Legacy df fallback remains unchanged.
+    assert.equal(unknown.powerState.raw, 'Firmware-specific');
+    assert.deepEqual(unknown.diagnostics, emptyDiagnostics);
+
+    await tv.act({ ms: 5000, metrics: 'parent', sample: 'tick' });
+    const standby = await telemetry(3);
+    assert.equal(standby.appStorage.pct, 25);
+    assert.deepEqual(standby.diagnostics, { ...emptyDiagnostics, cpu_clock: 1200,
+      tv_power_state: 'Standby', panel_visible: 'OFF' });
+
+    // Still below the legacy df cache TTL: don't run a second storage probe.
+    await tv.act({ ms: 5000, metrics: 'blanked', sample: 'tick' });
+    assert.deepEqual((await telemetry(4)).diagnostics, { ...emptyDiagnostics, cpu_clock: 1200,
+      tv_power_state: 'Screen off', panel_visible: 'OFF', cpu_core_0_load: 0, cpu_core_2_load: 37 });
+
+    await tv.act({ jump: 55000, sample: 'tick' });
+    assert.deepEqual((await telemetry(5)).diagnostics, { ...emptyDiagnostics, cpu_clock: 1200, app_storage_used: 0,
+      tv_power_state: 'Screen off', panel_visible: 'OFF', cpu_core_0_load: 0, cpu_core_2_load: 37 });
+    assert.equal(await tv.pub(conn, 'lifecycle/state/screen', 4), 'OFF');
+    assert.ok(!conn.packets.some(p => publication(p, discovery('cpu_core_8_load')) !== undefined));
+    await tv.act({ signal: 'SIGTERM' });
+    assert.deepEqual(await tv.exited, [0, null]);
+    assert.equal(tv.stderr(), '');
+  });
+
+  test('diagnostics clear on a stats timer fallback and do not replay its late completion', async t => {
+    const tv = await start(t);
+    const conn = await tv.connect(1);
+    ack(conn);
+    const telemetry = async n => JSON.parse(await tv.pub(conn, telemetryTopic, n));
+    assert.equal((await telemetry(1)).diagnostics?.panel_visible, 'ON');
+    await tv.act({ sample: 'hold' });
+    await tv.act({ ms: 5000, sample: 'tick' });
+    await tv.held();
+    await tv.act({ ms: 4500 });
+    const fallback = await telemetry(2);
+    assert.equal(fallback.powerState.screenOn, true);
+    assert.equal(fallback.appStorage.pct, 25);
+    assert.deepEqual(fallback.diagnostics, emptyDiagnostics);
+
+    await tv.act({ sample: 'release' });
+    await tv.act({ sample: 'tick' });
+    assert.deepEqual((await telemetry(3)).diagnostics, emptyDiagnostics);
+    await tv.act({ ms: 5000, sample: 'tick' });
+    assert.equal((await telemetry(4)).diagnostics.panel_visible, 'ON');
+  });
+
   test('a late collection remains usable as ordinary telemetry but not as MQTT energy', async t => {
     const tv = await start(t, { hold: true });
     const conn = await tv.connect(1);
     ack(conn);
     await tv.held();
     await tv.act({ ms: 4500 });
-    assert.deepEqual(JSON.parse(await tv.pub(conn, 'lifecycle/telemetry')), { ok: false, error: 'timeout' });
+    assert.deepEqual(JSON.parse(await tv.pub(conn, telemetryTopic)), {
+      ok: false, error: 'timeout', diagnostics: emptyDiagnostics
+    });
     assert.deepEqual(JSON.parse(await tv.pub(conn, 'lifecycle/energy')), unavailable);
     await tv.act({ sample: 'release' });
     await tv.act({ sample: 'tick' });
@@ -339,6 +447,7 @@ function registerTests() {
     await tv.pub(second, status, 2);
     await tv.act({ sample: 'release' });
     assert.deepEqual(JSON.parse(await tv.pub(second, 'lifecycle/energy')), unavailable);
+    assert.deepEqual(JSON.parse(await tv.pub(second, telemetryTopic)).diagnostics, emptyDiagnostics);
     await tv.act({ signal: 'SIGTERM' });
     assert.deepEqual(await tv.exited, [0, null]);
     await tv.closed(second);

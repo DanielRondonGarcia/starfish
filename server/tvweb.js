@@ -271,8 +271,7 @@ function emmcInfo() {
  * number. cpu_num in the LG file is only a count, so it stands in when sysfs
  * is unavailable and the cores are assumed to be the lowest indices.
  */
-function onlineCpus(status) {
-  var raw = rd('/sys/devices/system/cpu/online');
+function onlineCpus(status, raw) {
   if (raw) {
     var idx = [], parts = raw.trim().split(',');
     for (var i = 0; i < parts.length; i++) {
@@ -289,6 +288,27 @@ function onlineCpus(status) {
   var n = parseInt(m[1], 10), out = [];
   for (var k = 0; k < n; k++) out.push(k);
   return out;
+}
+
+var HA_CPU_CORE_LIMIT = 8;
+
+function indexedCoreLoads(status, online) {
+  // Unlike aggregate CPU usage, per-core entities cannot use a count fallback.
+  if (!online || !/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(online)) return {};
+  var line = status.match(/^[ \t]*load:[ \t]*(\d+(?:[ \t]+\d+)*)[ \t]*\r?$/m);
+  if (!line) return {};
+  var slots = line[1].split(/\s+/).map(Number);
+  var ranges = online.split(','), loads = {};
+  for (var i = 0; i < ranges.length; i++) {
+    var range = ranges[i].split('-').map(Number);
+    var lo = range[0], hi = range.length === 2 ? range[1] : lo;
+    // A vector that doesn't span the online indexes cannot establish slot identity.
+    if (lo > hi || hi >= slots.length) return {};
+    for (var c = lo; c <= hi && c < HA_CPU_CORE_LIMIT; c++) {
+      if (slots[c] <= 100) loads[c] = slots[c];
+    }
+  }
+  return loads;
 }
 
 /*
@@ -1613,7 +1633,8 @@ function collectStats(cb) {
   var status = rd('/proc/lg/pm/status') || '';
   var coreMatch = status.match(/load:\s*([\d\s]+)/);
   var coreSlots = coreMatch ? coreMatch[1].trim().split(/\s+/).map(Number) : [];
-  var liveCpus = onlineCpus(status);
+  var cpuOnline = rd('/sys/devices/system/cpu/online');
+  var liveCpus = onlineCpus(status, cpuOnline);
   var coreLoads = [];
   if (liveCpus) {
     for (var ci = 0; ci < liveCpus.length; ci++) {
@@ -1724,6 +1745,9 @@ function collectStats(cb) {
     inputs: inputNameMap
   };
 
+  if (CONFIG.mqtt && CONFIG.mqtt.enabled) {
+    Object.defineProperty(out, 'indexedCoreLoads', { value: indexedCoreLoads(status, cpuOnline) });
+  }
   pushTemp(out.temp);   // pushTemp already ignores non-numbers
   out.temps = tempHistory.slice();
 
@@ -2156,6 +2180,14 @@ function appStorage(cb) {
       pct: Math.round(used / total * 100)
     };
     lastAppStorageCheck = Date.now();
+    // df may succeed on the parent filesystem when the app partition isn't mounted.
+    // The legacy free-space display still uses its previous result and fallback rules.
+    if (f[5] === '/mnt/lg/appstore' && /^\d+$/.test(f[1]) && /^\d+$/.test(f[2]) &&
+        isFinite(total) && used >= 0 && used <= total) {
+      Object.defineProperty(cachedAppStorage, 'usedPctSample', {
+        value: { pct: cachedAppStorage.pct, at: lastAppStorageCheck }
+      });
+    }
     cb(cachedAppStorage);
   });
 }
@@ -4197,7 +4229,7 @@ function setupHomeAssistant() {
   var intervalMs = CONFIG.mqtt.telemetryIntervalMs || 10000;
   // Bound expiry using the supported settings range even for hand-edited files.
   // Leave time for the next collection (which can take up to 4.5 seconds).
-  var energyExpiry = Math.ceil(Math.min(600000, Math.max(1000, Number(intervalMs) || 10000)) / 1000) + 5;
+  var stateExpiry = Math.ceil(Math.min(600000, Math.max(1000, Number(intervalMs) || 10000)) / 1000) + 5;
   var stateScreenTopic = pfx + '/state/screen';
   var cmdScreenTopic = pfx + '/command/screen';
   var cmdMuteTopic = pfx + '/command/mute';
@@ -4258,7 +4290,7 @@ function setupHomeAssistant() {
       value_template: '{{ value_json.' + id + ' }}',
       unit_of_measurement: unit,
       state_class: 'measurement',
-      expire_after: energyExpiry,
+      expire_after: stateExpiry,
       availability_mode: 'all',
       availability: [
         { topic: statusTopic, payload_available: 'online', payload_not_available: 'offline' },
@@ -4272,6 +4304,28 @@ function setupHomeAssistant() {
       payload.json_attributes_template = '{{ (value_json.energy_estimate or {}) | to_json }}';
     }
     return { type: 'sensor', id: id, payload: payload, enabled: enabled };
+  }
+
+  function diagnosticEntity(id, name, unit, type) {
+    var field = 'value_json.diagnostics.' + id;
+    var payload = {
+      name: name,
+      state_topic: telemetryTopic,
+      value_template: '{{ ' + field + ' }}',
+      entity_category: 'diagnostic',
+      expire_after: stateExpiry,
+      availability_mode: 'all',
+      availability: [
+        { topic: statusTopic, payload_available: 'online', payload_not_available: 'offline' },
+        { topic: telemetryTopic, payload_available: 'online', payload_not_available: 'offline',
+          value_template: "{{ 'online' if " + field + ' is ' + (unit ? 'number' : 'string') + " else 'offline' }}" }
+      ]
+    };
+    if (unit) {
+      payload.unit_of_measurement = unit;
+      payload.state_class = 'measurement';
+    }
+    return { type: type || 'sensor', id: id, payload: payload };
   }
 
   function publishDiscovery() {
@@ -5295,7 +5349,14 @@ function setupHomeAssistant() {
 
     entities.push(energySensor('signal_apl', 'Signal APL', '%', signalAplEnabled),
                   energySensor('normalized_apl', 'Normalized APL', '%', estimatedPowerEnabled),
-                  energySensor('estimated_power', 'Estimated Power', 'W', estimatedPowerEnabled));
+                  energySensor('estimated_power', 'Estimated Power', 'W', estimatedPowerEnabled),
+                  diagnosticEntity('cpu_clock', 'CPU Clock', 'MHz'),
+                  diagnosticEntity('app_storage_used', 'App Storage Used', '%'),
+                  diagnosticEntity('tv_power_state', 'TV Power State'),
+                  diagnosticEntity('panel_visible', 'Panel Visible', null, 'binary_sensor'));
+    for (var core = 0; core < HA_CPU_CORE_LIMIT; core++) {
+      entities.push(diagnosticEntity('cpu_core_' + core + '_load', 'CPU Core ' + core + ' Load', '%'));
+    }
 
     var published = 0;
     for (var i = 0; i < entities.length; i++) {
@@ -5332,6 +5393,24 @@ function setupHomeAssistant() {
     }, false);
   }
 
+  function telemetryDiagnostics(s, fresh) {
+    var power = fresh && s.powerState;
+    var screenKnown = power && typeof power.screenOn === 'boolean';
+    var storage = fresh && s.appStorage && s.appStorage.usedPctSample;
+    var storageAge = storage ? Date.now() - storage.at : -1;
+    var cores = fresh && s.indexedCoreLoads;
+    var values = {
+      cpu_clock: fresh && typeof s.mhz === 'number' ? s.mhz : null,
+      app_storage_used: storageAge >= 0 && storageAge < APP_STORAGE_TTL ? storage.pct : null,
+      tv_power_state: screenKnown ? power.label : null,
+      panel_visible: screenKnown ? (power.screenOn ? 'ON' : 'OFF') : null
+    };
+    for (var core = 0; core < HA_CPU_CORE_LIMIT; core++) {
+      values['cpu_core_' + core + '_load'] = cores && typeof cores[core] === 'number' ? cores[core] : null;
+    }
+    return values;
+  }
+
   var lastPicSig = '';
   var lastCapSig = '';
   var firstStatsSource = 0;
@@ -5346,7 +5425,12 @@ function setupHomeAssistant() {
     mqttClient.publish(statusTopic, 'online', true);
     collectStats(function(s, source) {
       if (!isCurrentSession(socket)) return;
-      mqttClient.publish(telemetryTopic, JSON.stringify(s), false);
+      // Preserve the ordinary telemetry fallback without reviving diagnostic readings.
+      var fresh = source >= firstStatsSource;
+      var telemetry = {};
+      Object.keys(s).forEach(function (key) { telemetry[key] = s[key]; });
+      telemetry.diagnostics = telemetryDiagnostics(s, fresh);
+      mqttClient.publish(telemetryTopic, JSON.stringify(telemetry), false);
       MQTT_STATUS.lastPublish = Date.now();
       /*
        * Reconcile the panel switch against what the TV actually reports.
@@ -5390,7 +5474,7 @@ function setupHomeAssistant() {
         console.log('mqtt: set reported (' + cap + ') for the first time - republishing discovery');
         publishDiscovery();
       }
-      publishEnergy(s, source >= firstStatsSource);
+      publishEnergy(s, fresh);
     });
   }
 
