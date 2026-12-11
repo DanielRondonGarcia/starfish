@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.37.0-rc.1 (pre-release)
+
+First pre-release of Marmota TV. Not yet installed or accepted on a TV; see [Compatibility](docs/COMPATIBILITY.md) and [Testing](docs/TESTING.md).
 
 - Isolate the webOS service under `/var/lib/marmota-tv`, with a separate boot hook and default port 8090. Startup leaves existing host and screensaver mounts and third-party services alone.
 - Default to read-only monitoring, require authorization for controls, and remove Telnet installation fallback.

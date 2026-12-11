@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A release is published only from a pushed tag, so tags must start the run.
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -45,10 +47,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches the declared version
+        # v0.37.0-rc.1 publishes a pre-release; v0.37.0 a full release.
         run: |
           version=${GITHUB_REF_NAME#v}
           declared=$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js)
-          [ "$version" = "$declared" ] || { echo "tag v$version does not match $declared" >&2; exit 1; }
+          [ -n "$declared" ] && [ "$version" = "$declared" ] || { echo "tag $GITHUB_REF_NAME does not match $declared" >&2; exit 1; }
       - name: Build archive and checksums
         run: bash scripts/build-release.sh "${GITHUB_REF_NAME#v}" dist
       - uses: actions/upload-artifact@v4
@@ -60,3 +63,4 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
