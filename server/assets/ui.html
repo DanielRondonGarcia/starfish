@@ -449,16 +449,20 @@ button.pill[disabled]{cursor:default;opacity:.45}
   gap:18px 20px;max-width:840px;margin-top:4px}
 .cfg-f{display:flex;flex-direction:column;gap:7px;min-width:0}
 .cfg-f>label{font-weight:500;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--w60)}
-.cfg-f input{
+.cfg-f input,.cfg-f textarea{
   font-family:'Manrope';font-weight:400;font-size:13px;letter-spacing:.03em;
   color:var(--w100);background:transparent;
   border:1px solid var(--w25);padding:14px 12px;
   min-height:48px;border-radius:0;outline:none;
   box-sizing:border-box;transition:border-color .16s ease;
 }
-.cfg-f input:focus{border-color:var(--w60)}
+.cfg-f input:focus,.cfg-f textarea:focus{border-color:var(--w60)}
 .cfg-f input::placeholder{color:var(--w35)}
 .cfg-f .hint{font-size:12px;color:var(--w35);line-height:1.4}
+.energy-editor fieldset{border:0;min-width:0;margin-top:12px}
+.energy-opt-in{display:flex;align-items:center;gap:8px;margin-bottom:12px;color:var(--w80)}
+.energy-opt-in input{accent-color:rgb(var(--fg))}
+.energy-editor textarea{width:100%;resize:vertical}
 .cfg-toggles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));
   gap:8px;max-width:840px;margin-top:14px}
 /* State and switch to one side, the form it describes to the other. The left
@@ -661,6 +665,30 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
         <div class="meta num" aria-hidden="true"><span>Dark (0)</span><span>Bright (31)</span></div>
         <p class="sub" id="energy-histogram-summary"></p>
       </figure>
+      <details class="disc energy-editor" id="energy-settings">
+        <summary>Energy model settings</summary>
+        <form id="energy-settings-form">
+          <fieldset id="energy-settings-fields" disabled>
+            <div class="energy-opt-in">
+              <input type="checkbox" id="energy-settings-enabled">
+              <label for="energy-settings-enabled">Enable experimental power estimate</label>
+            </div>
+            <div class="cfg-f">
+              <label for="energy-settings-profiles">Profiles (JSON array)</label>
+              <textarea id="energy-settings-profiles" aria-describedby="energy-settings-help" maxlength="16384" rows="8" spellcheck="false"></textarea>
+              <p id="energy-settings-help" class="hint">Up to 16 profiles. Each profile uses mode, dynamicRange (sdr, hdr or dolbyHdr)
+                and energySaving as a unique match; baseW (positive), gainW (nonnegative; sum at most 1000 W),
+                gamma (0.1–5), aplMinPct and aplMaxPct (ordered within 0–100), and calibration (experimental or external-meter).
+                Mode and energySaving are raw, case-sensitive tokens with 1–64 letters, digits, underscores or hyphens.
+                Enabling requires at least one profile. Coefficients are not electrical measurements.</p>
+            </div>
+          </fieldset>
+          <div class="cfg-save">
+            <button id="energy-settings-save" type="submit" disabled>Save for next restart</button>
+            <span class="cfg-msg" id="energy-settings-status" role="status"></span>
+          </div>
+        </form>
+      </details>
     </section>
 
     <div class="grp-sec" id="luxblock" data-col="2" hidden>
@@ -1321,6 +1349,92 @@ function renderSignalLuminance(sample) {
   setIfChanged(q('energy-histogram'), 'innerHTML', peak ? bins.map(count =>
     `<i style="height:${(count / peak * 100).toFixed(2)}%"></i>`).join('') : '');
 }
+
+// The editor reads saved settings on disclosure, independently of live telemetry.
+(function initEnergySettings() {
+  const disclosure = q('energy-settings');
+  const form = q('energy-settings-form');
+  const fields = q('energy-settings-fields');
+  const enabled = q('energy-settings-enabled');
+  const profiles = q('energy-settings-profiles');
+  const save = q('energy-settings-save');
+  const message = q('energy-settings-status');
+  let loaded = false, writable = false, busy = false;
+
+  function setBusy(value) {
+    busy = value;
+    fields.disabled = save.disabled = !writable || busy;
+  }
+
+  function status(text, kind) {
+    message.textContent = text;
+    message.className = 'cfg-msg' + (kind ? ' ' + kind : '');
+  }
+
+  function render(data) {
+    enabled.checked = data.energy.enabled === true;
+    profiles.value = JSON.stringify(data.energy.profiles, null, 2);
+    writable = data.writable === true;
+  }
+
+  async function readResponse(response) {
+    let data;
+    try { data = await response.json(); } catch (e) {}
+    return data;
+  }
+
+  disclosure.addEventListener('toggle', async () => {
+    if (!disclosure.open || loaded || busy) return;
+    setBusy(true);
+    status('Loading energy settings…');
+    try {
+      const response = await fetch(api('/api/energy-settings'), { cache: 'no-store' });
+      const data = await readResponse(response);
+      if (!response.ok || !data || !data.ok) {
+        status((data && data.error) || 'Could not load energy settings.', 'bad');
+        return;
+      }
+      render(data);
+      loaded = true;
+      const pending = 'Saved settings apply after restart.';
+      status(writable
+        ? (data.pendingRestart ? pending : 'Changes apply after restart.')
+        : 'Read-only.' + (data.pendingRestart ? ' ' + pending : ''));
+    } catch (e) {
+      status('Could not load energy settings.', 'bad');
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!writable || busy) return;
+    let list;
+    try { list = JSON.parse(profiles.value); } catch (e) {}
+    if (!Array.isArray(list)) return status('Profiles must be a JSON array.', 'bad');
+    const body = JSON.stringify({ enabled: enabled.checked, profiles: list });
+    setBusy(true);
+    status('Saving…');
+    try {
+      const response = await fetch(api('/api/energy-settings'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+      });
+      const data = await readResponse(response);
+      if (!response.ok || !data || !data.ok) {
+        if (response.status === 401 || response.status === 403) writable = false;
+        status((data && data.error) || 'Could not save energy settings.', 'bad');
+        return;
+      }
+      render(data);
+      status(data.pendingRestart ? 'Saved. Applies after restart.' : 'Saved. No restart needed.', 'good');
+    } catch (e) {
+      status('Could not save energy settings.', 'bad');
+    } finally {
+      setBusy(false);
+    }
+  });
+})();
 
 function renderEstimatedPower(estimate) {
   let value = ENERGY_UNAVAILABLE;

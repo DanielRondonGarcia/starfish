@@ -41,6 +41,9 @@ S26 (broker guide): "Documenta el despliegue de Mosquitto mediante Docker Compos
 S27 (energy dashboard): "Agrega una sección Energy Monitoring que permita visualizar:" "Potencia estimada." "APL actual." "Histograma de luminancia de 32 niveles." "Estado energético." "Perfil de estimación activo." "Estado de calibración."
 S28 (historical storage): "Evita duplicar innecesariamente el histórico almacenado por Home Assistant."
 
+S29 (energy profile editor): "Permite configurar desde el dashboard los parámetros del modelo energético, los intervalos de actualización y las funcionalidades habilitadas."
+S30 (settings access): "El dashboard no debe exponer operaciones administrativas sin autenticación." "Implementa un modo exclusivamente de lectura, habilitado por defecto."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -67,6 +70,7 @@ T21 S25 phase 7 — MQTT session lifecycle, backoff, and stale state safeguards 
 T22 S26 phase 7 — Mosquitto Docker Compose, restricted ACL and private access — 8ce9ffe.
 T23 S23,S25 phase 7 — add read-only CPU frequency, indexed load, power, panel visibility and storage usage — a4c030d. Reconnect sends energy and diagnostics before online — 01c0e2f. Independent local verdict passed (16 MQTT and 2 supplementary scenarios); live Home Assistant/TLS untested.
 T24 S27,S28 phase 8 — energy monitoring section with the existing theme and poll — df78cc2, 604c57f. Independent freshness/ordering recheck passed; no persistent history, visual check or deployment.
+T25 S19,S29,S30 phase 8 — authenticated Energy Monitoring editor for model profiles only; explicit save, validated configuration, read-only default, no automatic restart. Intervals and other features are separate settings.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

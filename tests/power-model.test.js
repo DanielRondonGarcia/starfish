@@ -66,6 +66,11 @@ test('duplicate tuples invalidate the list; exact tuple selects its own coeffici
     active, hdr, sample(50), now).watts, 30);
 });
 
+test('file profiles can carry extra metadata without changing the estimate', function () {
+  var run = create([profile({ note: { meter: 'fixture' } })]);
+  assert.deepStrictEqual(run(active, pic, sample(50), now), estimate(50));
+});
+
 test('formula, metadata, and clipped limited-domain endpoints', function () {
   assert.deepStrictEqual(estimate(50), { kind: 'experimental_power_estimate', calibration: 'experimental',
     sampledAtMs: now, watts: 30, normalizedApl: 0.5,

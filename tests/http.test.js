@@ -47,7 +47,7 @@ function start(conf, cb) {
 }
 
 function req(port, method, p, body, headers, cb) {
-  var h = headers || {};
+  var h = Object.assign({}, headers);
   var data = body === undefined ? null : JSON.stringify(body);
   if (data !== null && !h['Content-Type']) h['Content-Type'] = 'application/json';
   var r = http.request({ host: '127.0.0.1', port: port, method: method, path: p, headers: h }, function (res) {
@@ -321,6 +321,133 @@ energyCase('opt-in still leaves a blanked screen without a power estimate', 'bla
   assert.strictEqual(stats.powerState.screenOn, false);
   assert.strictEqual(stats.video_luminance, null);
   noEstimate(stats);
+});
+
+var energySettings = '/api/energy-settings';
+var energyAuth = { 'X-Auth-Token': 'energy-test-token' };
+var energyOff = { enabled: false, profiles: [] };
+
+function energyRequests(s, checks, done) {
+  var file = path.join(s.dir, 'config.json');
+  var before = fs.readFileSync(file);
+  (function next(i) {
+    if (i === checks.length) return done(file, before);
+    var c = checks[i];
+    req(s.port, c[0], c[1] || energySettings, c[2], c[3], function (status, result, raw) {
+      assert.strictEqual(status, c[4], raw);
+      assert.deepStrictEqual(result, c[5]);
+      if (c[0] === 'POST' && status !== 200) {
+        assert.deepStrictEqual(fs.readFileSync(file), before);
+        assert.deepStrictEqual(fs.readdirSync(s.dir), ['config.json']);
+      }
+      next(i + 1);
+    });
+  })(0);
+}
+
+function energyError(error) { return { ok: false, error: error }; }
+function energyResponse(energy, writable, pendingRestart) {
+  return { ok: true, energy: energy, writable: writable, pendingRestart: pendingRestart };
+}
+
+test('fresh energy settings are off and read-only', {}, function (s, done) {
+  energyRequests(s, [
+    ['GET', null, undefined, null, 200, energyResponse(energyOff, false, false)],
+    ['POST', null, energyEnabled, null, 403, energyError('energy settings require admin access')]
+  ], function () { done(); });
+});
+
+test('a valid token without admin access cannot save energy settings', {
+  allowControl: true, token: 'energy-test-token'
+}, function (s, done) {
+  energyRequests(s, [
+    ['GET', null, undefined, energyAuth, 200, energyResponse(energyOff, false, false)],
+    ['POST', null, energyEnabled, energyAuth, 403, energyError('energy settings require admin access')]
+  ], function () { done(); });
+});
+
+test('energy settings require the API token and reject cross-origin, non-JSON and oversized saves', {
+  allowControl: true, allowAdmin: true, token: 'energy-test-token'
+}, function (s, done) {
+  var badToken = energyError('bad or missing token');
+  var badOrigin = energyError('cross-origin request refused');
+  energyRequests(s, [
+    ['GET', null, undefined, null, 401, badToken],
+    ['POST', null, energyEnabled, null, 401, badToken],
+    ['POST', null, energyEnabled, { 'X-Auth-Token': 'wrong' }, 401, badToken],
+    ['POST', null, energyEnabled, Object.assign({ Origin: 'http://elsewhere.test' }, energyAuth), 403, badOrigin],
+    ['POST', null, energyEnabled, Object.assign({ Origin: 'https://127.0.0.1:' + s.port }, energyAuth), 403, badOrigin],
+    ['POST', null, energyEnabled, Object.assign({ 'Content-Type': 'application/jsonp' }, energyAuth), 415,
+      energyError('Content-Type must be application/json')],
+    ['POST', null, { enabled: false, profiles: [], extra: 'é'.repeat(9000) }, energyAuth, 413,
+      energyError('energy settings exceed 16384 bytes')]
+  ], function () { done(); });
+});
+
+test('invalid energy settings never write even when disabled', {
+  allowControl: true, allowAdmin: true, token: 'energy-test-token'
+}, function (s, done) {
+  var bad = energyError('invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (at least one to enable)');
+  var inputs = [null, {}, { enabled: 'true', profiles: [energyProfile] },
+    { enabled: true, profiles: [] }, { enabled: true, profiles: [energyProfile, energyProfile] },
+    { enabled: false, profiles: [Object.assign({}, energyProfile, { gamma: 0 })] },
+    { enabled: false, profiles: [Object.assign({}, energyProfile, { mode: { nested: 'standard' } })] }];
+  energyRequests(s, inputs.map(function (body) {
+    return ['POST', null, body, energyAuth, 400, bad];
+  }), function () { done(); });
+});
+
+test('energy save projects only supported fields, preserves other settings and does not apply live', {
+  allowControl: true, allowAdmin: true, token: 'energy-test-token',
+  device: { id: 'fixture_energy_complete', nested: { saved: ['unchanged'] } },
+  mqtt: { enabled: false, password: 'fixture-only' },
+  futureSetting: { enabled: true, values: [null, 'TV', 12] },
+  energy: { enabled: false, profiles: [Object.assign({ extra: { private: 'discard' } }, energyProfile)],
+    extra: { private: 'discard' } }
+}, function (s, done) {
+  var disabledWithProfiles = { enabled: false, profiles: [energyProfile] };
+  var submitted = { enabled: true, profiles: [Object.assign({ extra: { credential: 'discard' } }, energyProfile)],
+    token: 'ignored', mqtt: { enabled: true }, device: { id: 'ignored' } };
+  var sameOrigin = { Origin: 'http://127.0.0.1:' + s.port, 'Content-Type': 'application/json; charset=utf-8' };
+  var withToken = energySettings + '?k=energy-test-token';
+  energyRequests(s, [
+    ['GET', withToken, undefined, null, 200, energyResponse(disabledWithProfiles, true, false)],
+    ['POST', withToken, submitted, sameOrigin, 200, energyResponse(energyEnabled, true, true)],
+    ['GET', withToken, undefined, null, 200, energyResponse(energyEnabled, true, true)]
+  ], function (file, before) {
+    var expected = JSON.parse(before);
+    expected.energy = energyEnabled;
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file)), expected);
+    assert.deepStrictEqual(fs.readdirSync(s.dir), ['config.json']);
+    if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 511, 384);
+    req(s.port, 'GET', '/api/stats?k=energy-test-token', undefined, null, function (status, result) {
+      assert.strictEqual(status, 200);
+      assert.ok(result.video_luminance);
+      noEstimate(result);
+      energyRequests(s, [
+        ['POST', null, disabledWithProfiles, energyAuth, 200, energyResponse(disabledWithProfiles, true, false)]
+      ], function () {
+        expected.energy = disabledWithProfiles;
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file)), expected);
+        done();
+      });
+    });
+  });
+});
+
+test('energy saves refuse invalid existing config files without replacing them', {
+  allowControl: true, allowAdmin: true, token: 'energy-test-token'
+}, function (s, done) {
+  var file = path.join(s.dir, 'config.json');
+  var bad = energyError('energy settings unavailable: existing configuration is missing, invalid or unreadable');
+  fs.writeFileSync(file, '{"malformed"');
+  energyRequests(s, [
+    ['GET', null, undefined, energyAuth, 409, bad],
+    ['POST', null, energyEnabled, energyAuth, 409, bad]
+  ], function () {
+    fs.writeFileSync(file, '[]');
+    energyRequests(s, [['POST', null, energyEnabled, energyAuth, 409, bad]], function () { done(); });
+  });
 });
 
 var failed = 0, idx = 0;

@@ -46,12 +46,29 @@ Home Assistant can integrate the estimated watts as described below. To
 activate the estimate, keep signal APL telemetry enabled and configure a
 matching profile.
 
-### File configuration
+### Dashboard and file configuration
 
-Set `energy` in the server's JSON config (for example, the file passed to
-`node server/tvweb.js --config /path/to/config.json`). Changes take effect
-on restart. The dashboard settings endpoint does not read or write this
-section. Signal APL telemetry must remain enabled.
+In **System → Energy Monitoring → Energy model settings**, the **Profiles**
+field takes the JSON array shown under `profiles` below. **Enable experimental
+power estimate** is an explicit opt-in; profiles can be saved while it is off.
+**Save for next restart** updates only `energy` in the existing server config.
+It does not restart the server or change live estimates. Saved settings that
+differ from startup settings are marked as pending restart. Signal APL
+telemetry must remain enabled; its switch and update intervals are not part
+of this editor.
+
+`GET /api/energy-settings` returns only the projected `energy` section,
+`writable`, and `pendingRestart` (plus `ok`). It follows the dashboard's API
+access rules. `POST /api/energy-settings` takes the `energy` object itself:
+a boolean `enabled` and a `profiles` array. Saving requires `allowControl`,
+`allowAdmin`, and a valid configured token. Requests must be JSON (at most
+16 KiB), with a same-origin `Origin` if one is sent. Unrecognized fields
+are not returned or saved. A missing, unreadable, or invalid configuration
+must be repaired outside the editor before it can be saved.
+
+The `energy` section can also be set directly in the server's JSON config
+(for example, the file passed to `node server/tvweb.js --config /path/to/config.json`).
+File changes likewise take effect on restart.
 
 Illustrative coefficients only, not calibrated for any TV and not shipped
 as an active profile:
@@ -77,8 +94,9 @@ as an active profile:
 }
 ```
 
-Opt-in requires the JSON boolean `true` and 1–16 profiles. Each profile
-must specify a unique, case-sensitive tuple of raw webOS picture mode,
+Opt-in requires the JSON boolean `true` and 1–16 profiles; a disabled
+configuration can retain up to 16 valid profiles or use an empty array.
+Each profile must specify a unique, case-sensitive tuple of raw webOS picture mode,
 dynamic range (`sdr`, `hdr` or `dolbyHdr`), and energy-saving value. Mode
 and saving tokens use 1–64 ASCII letters, digits, underscores or hyphens.
 There are no wildcard profiles or inferred defaults. Invalid or duplicate

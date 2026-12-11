@@ -24,10 +24,12 @@ function isRecent(sample, now) {
   return age >= 0 && age < MAX_SAMPLE_AGE_MS;
 }
 
-function create(config) {
-  if (!config || config.enabled !== true || !Array.isArray(config.profiles) ||
-      !config.profiles.length || config.profiles.length > MAX_PROFILES) return null;
-  var profiles = Object.create(null);
+function validateConfig(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config) ||
+      typeof config.enabled !== 'boolean' || !Array.isArray(config.profiles) ||
+      config.profiles.length > MAX_PROFILES || (config.enabled && !config.profiles.length)) return null;
+  var keys = Object.create(null);
+  var profiles = [];
   for (var i = 0; i < config.profiles.length; i++) {
     var p = config.profiles[i];
     if (!p || !inRange(p.baseW, 0, MAX_WATTS) || p.baseW === 0 ||
@@ -35,10 +37,23 @@ function create(config) {
         !inRange(p.aplMinPct, 0, 100) || !inRange(p.aplMaxPct, 0, 100) || p.aplMinPct >= p.aplMaxPct ||
         (p.calibration !== 'experimental' && p.calibration !== 'external-meter')) return null;
     var key = profileKey(p.mode, p.dynamicRange, p.energySaving);
-    if (!key || profiles[key]) return null;
-    profiles[key] = { baseW: p.baseW, gainW: p.gainW, gamma: p.gamma,
-      aplMinPct: p.aplMinPct, aplMaxPct: p.aplMaxPct, calibration: p.calibration };
+    if (!key || keys[key]) return null;
+    keys[key] = true;
+    profiles.push({ mode: p.mode, dynamicRange: p.dynamicRange, energySaving: p.energySaving,
+      baseW: p.baseW, gainW: p.gainW, gamma: p.gamma, aplMinPct: p.aplMinPct,
+      aplMaxPct: p.aplMaxPct, calibration: p.calibration });
   }
+  return { enabled: config.enabled, profiles: profiles };
+}
+
+function create(config) {
+  if (!config || config.enabled !== true) return null;
+  var validated = validateConfig(config);
+  if (!validated) return null;
+  var profiles = Object.create(null);
+  validated.profiles.forEach(function (p) {
+    profiles[profileKey(p.mode, p.dynamicRange, p.energySaving)] = p;
+  });
 
   return function estimate(power, picture, sample, now) {
     if (!power || power.systemOn !== true || power.screenOn !== true ||
@@ -69,3 +84,4 @@ function create(config) {
 
 exports.create = create;
 exports.isRecent = isRecent;
+exports.validateConfig = validateConfig;

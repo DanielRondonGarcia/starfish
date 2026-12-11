@@ -19,10 +19,12 @@ const bins = Array.from({ length: 32 }, (_, i) => i === 2 ? 10 : i === 31 ? 40 :
 const sample = { bins, aplPct: 80.3125, sampledAtMs: now };
 
 // Run the actual inline dashboard script with only browser I/O stubbed.
-function dashboard() {
+function dashboard(token = '') {
   const elements = new Map();
   const intervals = new Map();
   const requests = [];
+  const settingsRequests = [];
+  let settingsReply = { ok: false, status: 503, json: async () => ({ ok: false }) };
   let serial = 0;
   let clock = now;
   let reply = stats(null);
@@ -31,6 +33,7 @@ function dashboard() {
   function element(textContent = '') {
     const classes = new Set();
     const attributes = new Map();
+    const handlers = new Map();
     const node = {
       textContent, innerHTML: '',
       dataset: {}, style: {},
@@ -41,7 +44,8 @@ function dashboard() {
       },
       getAttribute: k => attributes.get(k), hasAttribute: k => attributes.has(k),
       setAttribute: (k, v) => attributes.set(k, v), removeAttribute: k => attributes.delete(k),
-      addEventListener() {}, querySelectorAll: () => []
+      addEventListener: (name, handler) => handlers.set(name, handler),
+      dispatch: name => handlers.get(name)({ preventDefault() {} }), querySelectorAll: () => []
     };
     return node;
   }
@@ -72,13 +76,18 @@ function dashboard() {
     },
     window: { innerWidth: 1000, addEventListener() {} },
     location: { href: 'http://dashboard.test/', search: '' }, URL, URLSearchParams,
-    sessionStorage: { getItem: () => null },
+    sessionStorage: { getItem: () => token },
     localStorage: { getItem: () => null, setItem() {} },
     Date: DashboardDate,
     matchMedia: () => ({ matches: true }),
     setInterval: (run, delay) => { intervals.set(++serial, { run, delay }); return serial; },
     clearInterval: id => intervals.delete(id),
     fetch: async (path, options) => {
+      if (path.startsWith('/api/energy-settings')) {
+        settingsRequests.push({ path, method: options.method || 'GET', body: options.body });
+        if (settingsReply instanceof Error) throw settingsReply;
+        return settingsReply;
+      }
       requests.push([path, options.cache, options.method || 'GET']);
       if (reply instanceof Error) throw reply;
       return reply;
@@ -86,7 +95,10 @@ function dashboard() {
   }, { filename: 'server/assets/ui.html' });
 
   return {
-    elements, intervals, requests, body,
+    elements, intervals, requests, body, settingsRequests,
+    settingsReply(status, data) {
+      settingsReply = { ok: status >= 200 && status < 300, status, json: async () => data };
+    },
     read: () => [valueId, detailId].map(id => elements.get(id)?.textContent),
     energy: () => energyIds.map(id => elements.get(id)?.textContent),
     chart: () => elements.get('energy-histogram')?.innerHTML,
@@ -290,4 +302,83 @@ test('expired stats cannot revive energy readings when response headers arrive l
   releaseNewer({ ok: false, status: 503 });
   await newer;
   assert.deepEqual(afterLateReply, [unavailable, noEnergy, '']);
+});
+
+const editorProfile = { mode: 'cinema', dynamicRange: 'sdr', energySaving: 'off',
+  baseW: 20, gainW: 80, gamma: 2, aplMinPct: 0, aplMaxPct: 100, calibration: 'experimental' };
+
+function editor(page) {
+  const get = id => page.elements.get('energy-' + id);
+  const disclosure = get('settings');
+  return {
+    fields: get('settings-fields'), enabled: get('settings-enabled'), profiles: get('settings-profiles'),
+    button: get('settings-save'), status: get('settings-status'),
+    toggle(open) { disclosure.open = open; return disclosure.dispatch('toggle'); },
+    submit: () => get('settings-form').dispatch('submit')
+  };
+}
+
+function editorResponse(writable, enabled, pendingRestart) {
+  return { ok: true, writable, pendingRestart, energy: { enabled, profiles: [editorProfile] } };
+}
+
+test('energy editor opens on demand, remains unavailable or read-only without write capability', async () => {
+  const page = dashboard();
+  assert.deepEqual(page.settingsRequests, []);
+  assert.match(html, /<label[^>]*for="energy-settings-enabled"[^>]*>Enable experimental power estimate/);
+  assert.match(html, /<textarea[^>]*id="energy-settings-profiles"[^>]*aria-describedby="energy-settings-help"[^>]*maxlength="16384"/);
+  assert.match(html, /<button[^>]*id="energy-settings-save"[^>]*disabled/);
+  const form = editor(page);
+  await form.toggle(true);
+  assert.equal(form.status.textContent, 'Could not load energy settings.');
+  assert.equal(form.fields.disabled, true);
+  assert.equal(form.button.disabled, true);
+  await form.submit();
+  assert.deepEqual(page.settingsRequests.map(r => r.method), ['GET']);
+  page.settingsReply(200, editorResponse(false, false, true));
+  await form.toggle(false);
+  await form.toggle(true);
+  assert.equal(form.status.textContent, 'Read-only. Saved settings apply after restart.');
+  assert.deepEqual(JSON.parse(form.profiles.value), [editorProfile]);
+  assert.equal(form.enabled.checked, false);
+  assert.equal(form.fields.disabled, true);
+  assert.equal(form.button.disabled, true);
+  await form.submit();
+  assert.deepEqual(page.settingsRequests.map(r => r.method), ['GET', 'GET']);
+  assert.equal(page.intervals.size, 1);
+});
+
+test('energy editor preserves drafts on failure and reports a save without updating live telemetry', async () => {
+  const page = dashboard('fixture token');
+  const form = editor(page);
+  page.settingsReply(200, editorResponse(true, false, false));
+  await form.toggle(true);
+  assert.equal(form.enabled.checked, false);
+  assert.equal(form.button.disabled, false);
+  assert.equal(form.fields.disabled, false);
+  await page.refresh(stats(experimental, sample, active));
+  const live = page.energy();
+  form.enabled.checked = true;
+  form.profiles.value = '{';
+  await form.submit();
+  assert.equal(form.status.textContent, 'Profiles must be a JSON array.');
+  assert.equal(page.settingsRequests.length, 1);
+  form.profiles.value = JSON.stringify([editorProfile]);
+  page.settingsReply(400, { ok: false, error: 'Profile rejected by server.' });
+  await form.submit();
+  assert.equal(form.status.textContent, 'Profile rejected by server.');
+  assert.equal(form.button.disabled, false);
+  assert.equal(form.enabled.checked, true);
+  assert.equal(form.profiles.value, JSON.stringify([editorProfile]));
+  page.settingsReply(200, editorResponse(true, true, true));
+  await form.submit();
+  assert.equal(form.status.textContent, 'Saved. Applies after restart.');
+  assert.equal(form.button.disabled, false);
+  assert.deepEqual(page.energy(), live);
+  assert.equal(page.intervals.size, 1);
+  assert.deepEqual(page.settingsRequests.map(({ path, method, body }) => [path, method, body && JSON.parse(body)]), [
+    ['/api/energy-settings?k=fixture%20token', 'GET', undefined],
+    ['/api/energy-settings?k=fixture%20token', 'POST', { enabled: true, profiles: [editorProfile] }],
+    ['/api/energy-settings?k=fixture%20token', 'POST', { enabled: true, profiles: [editorProfile] }]
+  ]);
 });

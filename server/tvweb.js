@@ -21,6 +21,7 @@ var child_process = require('child_process');
 var path = require('path');
 var execFile = child_process.execFile;
 var zlib = require('zlib');
+var crypto = require('crypto');
 var luminance = require('./luminance');
 var powerModel = require('./power-model');
 
@@ -160,6 +161,7 @@ function loadConfig() {
 }
 loadConfig();
 var estimatePower = powerModel.create(CONFIG.energy);
+var startupEnergy = storedEnergy(CONFIG.energy);
 
 /*
  * Command-line overrides, applied after the config file so they always win.
@@ -3611,6 +3613,112 @@ function controlGate(action, via) {
   return null;
 }
 
+var ENERGY_SETTINGS_MAX_BYTES = 16384;
+
+function storedEnergy(config) {
+  // The default and older disabled configurations may omit the profile list.
+  if (config === undefined || (config && config.enabled === false && config.profiles === undefined)) {
+    return { enabled: false, profiles: [] };
+  }
+  return powerModel.validateConfig(config);
+}
+
+function readEnergyFile() {
+  // The legacy settings reader falls back to {}; this route must fail closed.
+  if (!fs.lstatSync(CONFIG_FILE).isFile()) throw new Error('not a regular file');
+  var bytes = fs.readFileSync(CONFIG_FILE);
+  var raw = bytes.toString('utf8');
+  if (!bytes.equals(toBuffer(raw, 'utf8'))) throw new Error('invalid UTF-8');
+  var file = JSON.parse(raw, function (key, value) {
+    // JSON can parse extreme exponents to Infinity, which stringify would turn into null.
+    if (typeof value === 'number' && !isFinite(value)) throw new Error('invalid number');
+    return value;
+  });
+  if (!file || typeof file !== 'object' || Array.isArray(file) || !storedEnergy(file.energy)) {
+    throw new Error('invalid configuration');
+  }
+  return file;
+}
+
+function writeEnergyFile(file, energy) {
+  file.energy = energy;
+  var bytes = toBuffer(JSON.stringify(file, null, 2), 'utf8');
+  var tmp = path.join(path.dirname(CONFIG_FILE), '.energy-' + crypto.randomBytes(16).toString('hex'));
+  var fd = fs.openSync(tmp, 'wx', 0600);
+  try {
+    try {
+      fs.fchmodSync(fd, 0600);
+      for (var offset = 0; offset < bytes.length;) {
+        var written = fs.writeSync(fd, bytes, offset, bytes.length - offset, null);
+        if (written <= 0) throw new Error('incomplete write');
+        offset += written;
+      }
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, CONFIG_FILE);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (ignored) {}
+    throw e;
+  }
+}
+
+function energySettings(req, res) {
+  function fail(status, error) {
+    return send(res, status, JSON.stringify({ ok: false, error: error }));
+  }
+  function reply(energy) {
+    return send(res, 200, JSON.stringify({ ok: true, energy: energy, writable: adminEnabled(),
+      pendingRestart: JSON.stringify(energy) !== JSON.stringify(startupEnergy) }));
+  }
+  function readFailed() {
+    return fail(409, 'energy settings unavailable: existing configuration is missing, invalid or unreadable');
+  }
+
+  if (req.method === 'GET') {
+    var saved;
+    try { saved = storedEnergy(readEnergyFile().energy); } catch (e) { return readFailed(); }
+    return reply(saved);
+  }
+  // The shared /api token gate has already run; adminEnabled also requires a configured token.
+  if (!adminEnabled()) return fail(403, 'energy settings require admin access');
+  var origin = req.headers.origin;
+  if (origin !== undefined && (!req.headers.host || origin !== 'http://' + req.headers.host)) {
+    return fail(403, 'cross-origin request refused');
+  }
+  var contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (contentType !== 'application/json') return fail(415, 'Content-Type must be application/json');
+
+  function tooLarge() { return fail(413, 'energy settings exceed ' + ENERGY_SETTINGS_MAX_BYTES + ' bytes'); }
+  if (Number(req.headers['content-length']) > ENERGY_SETTINGS_MAX_BYTES) return tooLarge();
+  var chunks = [], length = 0;
+  req.on('data', function (chunk) {
+    if (!chunks) return;
+    length += chunk.length;
+    if (length > ENERGY_SETTINGS_MAX_BYTES) {
+      chunks = null;
+      tooLarge();
+    } else {
+      chunks.push(chunk);
+    }
+  });
+  req.on('end', function () {
+    if (!chunks) return;
+    var body;
+    try { body = JSON.parse(Buffer.concat(chunks, length).toString('utf8')); }
+    catch (e) { return fail(400, 'malformed JSON'); }
+    var energy = powerModel.validateConfig(body);
+    if (!energy) {
+      return fail(400, 'invalid energy settings: use a boolean enabled and 0–16 valid, unique profiles (at least one to enable)');
+    }
+    var file;
+    try { file = readEnergyFile(); } catch (e) { return readFailed(); }
+    try { writeEnergyFile(file, energy); } catch (e) { return fail(500, 'could not save energy settings'); }
+    return reply(energy);
+  });
+}
+
 var server = http.createServer(function (req, res) {
   var u = url.parse(req.url, true);
   var pathname = u.pathname;
@@ -3736,6 +3844,10 @@ var server = http.createServer(function (req, res) {
       telemetry.energy_estimate = powerModel.isRecent(s.energyEstimate, Date.now()) ? s.energyEstimate : null;
       send(res, 200, JSON.stringify(telemetry));
     });
+  }
+
+  if (pathname === '/api/energy-settings' && (req.method === 'GET' || req.method === 'POST')) {
+    return energySettings(req, res);
   }
 
   if (pathname === '/api/settings' && req.method === 'GET') {
