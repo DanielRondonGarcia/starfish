@@ -1,0 +1,17 @@
+user marmota_tv
+topic write lgtv/status
+topic write lgtv/telemetry
+topic write lgtv/energy
+topic write lgtv/state/screen
+topic write homeassistant/+/lg_tv/+/config
+topic read lgtv/command/#
+
+user homeassistant
+topic read lgtv/status
+topic read lgtv/telemetry
+topic read lgtv/energy
+topic read lgtv/state/screen
+topic read homeassistant/+/lg_tv/+/config
+topic write homeassistant/status
+# Optional controls: the TV's own control gates still apply.
+# topic write lgtv/command/+

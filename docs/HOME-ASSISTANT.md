@@ -1,6 +1,114 @@
 # Home Assistant
 
-Entity reference and example automations.
+Broker setup, energy estimates and entity reference.
+
+## MQTT for Home Assistant Container
+
+An existing MQTT broker is enough. If Home Assistant already uses one, keep
+that integration and broker. Add a separate TV account there and merge the TV
+permissions from the [example ACL](../examples/mosquitto/acl) into the broker's
+access policy. Give the existing Home Assistant account access to the TV topics
+without removing its other grants. The sample assumes `mqtt.topicPrefix: lgtv`,
+`mqtt.discoveryPrefix: homeassistant` and `device.id: lg_tv`; match those ACL
+paths to the actual configuration without renaming an existing device.
+
+### Optional Mosquitto broker
+
+The [Compose example](../examples/mosquitto/compose.yaml) adds Mosquitto only;
+it does not start or replace Home Assistant. It publishes TCP port 1883 on a
+required, explicit private IPv4 address of the Docker host. The address must
+be reachable from both the TV and the HA container. A Compose service name is
+not a TV endpoint, and `localhost` inside a bridged HA container is that
+container itself.
+
+Before starting the broker, restrict TCP 1883 to the TV and Home Assistant
+in the Docker host's forwarding firewall or upstream network policy. Docker
+port publishing can bypass host-only firewall rules. A wildcard or public
+bind, router port forwarding, and exposure to guest networks are not supported.
+This listener is authenticated but **plaintext**: credentials and payloads
+are visible on the wire. It is for an isolated, trusted private network only.
+
+From the repository root on the Docker host, the following prepares a fresh
+broker volume. The two prompts take distinct strong passwords generated in a
+local password manager. No passwords go in Compose, `.env` or shell history.
+The one-off container does not publish the broker port.
+
+```sh
+cd examples/mosquitto
+export MQTT_BIND_IP='<private IPv4 address of the Docker host>'
+docker compose run --rm --no-deps --user 0:0 --entrypoint /bin/sh mosquitto -ec '
+  umask 077
+  cd /mosquitto/data
+  if [ -e passwd ]; then
+    echo "Password file already exists; update accounts without -c." >&2
+    exit 1
+  fi
+  chown 1883:1883 .
+  chmod 0750 .
+  mosquitto_passwd -c passwd marmota_tv
+  mosquitto_passwd passwd homeassistant
+  chown 1883:1883 passwd
+  chmod 0600 passwd
+' && docker compose up -d
+```
+
+The broker runs as UID 1883. The password hashes and retained broker data
+stay in its named volume. `mosquitto_passwd -c` creates a new file and must
+not be used to rotate credentials. For an existing volume, the same one-off
+shell can run `mosquitto_passwd passwd <account>` from `/mosquitto/data`
+without `-c`; keep the file owned by `1883:1883` with mode `0600`, then
+restart Mosquitto to apply the change.
+
+### Connect in read-only mode
+
+1. In Home Assistant, **Settings → Devices & services → MQTT** adds the
+   integration if it is not configured already. For the Compose example,
+   the broker is the private host address on port `1883` and the account is
+   `homeassistant`. Discovery uses the `homeassistant` prefix by default.
+2. In the TV server's [JSON configuration](../README.md#setting-it-up-from-a-config-file),
+   set `mqtt.enabled` to `true` and provide the same broker address and port
+   with the `marmota_tv` account. The example uses a non-TLS listener. Keep
+   `allowControl`, `allowAdmin` and `allowPower` false. The TV should appear
+   as one device in Home Assistant after the bridge connects and publishes
+   Discovery and its first sample. No Home Assistant entity YAML is needed.
+
+The TV account can publish only its state, telemetry, availability and
+Discovery, and can read its command topics. Home Assistant can read those
+publications and publish its own `homeassistant/status`. The sample ACL leaves
+Home Assistant command writes commented out; they are only for a separate,
+explicit control setup. The [TV control gates](SECURITY.md#access-levels)
+still apply. Command messages must not be retained.
+
+For a broker reached outside that trusted network, use a verified TLS listener
+or a private encrypted network with trusted endpoints. With TLS, both clients
+need the TLS port and a broker name matching the certificate. The TV needs
+`mqtt.tls: true`, `mqtt.tlsRejectUnauthorized: true` and a chain trusted by its
+on-TV Node runtime. The bridge uses that runtime's default trust store and has
+no per-broker CA option; compatibility with a particular build or certificate
+chain is not assured. If verification fails, correct the certificate or trust
+configuration before connecting.
+
+## Estimated energy in Home Assistant
+
+**Signal APL** is a signal statistic, not watts. **Normalized APL** and
+**Estimated Power** require a valid, opt-in [energy profile](ENERGY-MODEL.md#file-configuration).
+An exact profile match and a fresh sample from an active, visible panel are
+required for a power estimate. Screen-off audio and standby are not modeled.
+
+An experimental kWh history uses the Home Assistant **Integral** helper
+(**Settings → Devices & services → Helpers**), with **Estimated Power** as its
+source, metric prefix `k` and time unit `h`. The result integrates modeled
+watts, not measured electricity. A missing sample or disconnect is a gap,
+not zero consumption. See the [energy model](ENERGY-MODEL.md#home-assistant-via-mqtt)
+and its [calibration limits](ENERGY-MODEL.md#external-meter-calibration).
+
+Discovery configs are retained. `lgtv/energy` samples are not retained: the
+energy sensors require an online bridge and numeric data, and expire after
+the configured interval rounded up to seconds plus five seconds (15 seconds
+at the default interval). The bridge has an offline Last Will and uses
+jittered exponential retries, capped at 30 seconds and reset on connection.
+The energy expiry
+rule does not cover older telemetry sensors or retained screen state.
 
 ---
 
