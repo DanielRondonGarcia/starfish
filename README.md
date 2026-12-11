@@ -461,7 +461,8 @@ Full detail, including the MQTT ACL guidance and optional TLS, is in
 * [Security](docs/SECURITY.md) &mdash; access levels, SSH and MQTT hardening
 * [Home Assistant](docs/HOME-ASSISTANT.md) &mdash; MQTT Discovery, broker setup and example automations
 * [Energy model](docs/ENERGY-MODEL.md) &mdash; signal APL, experimental profiles and calibration limits
-* [Testing](docs/TESTING.md) and [compatibility](docs/COMPATIBILITY.md) &mdash; local regression suite and hardware evidence
+* [Installation](docs/INSTALLATION.md) and [Testing](docs/TESTING.md) &mdash; commands for install, update, rollback and uninstall; local regression suite and hardware acceptance
+* [Compatibility](docs/COMPATIBILITY.md) &mdash; hardware evidence
 * [Changelog](CHANGELOG.md) &mdash; unreleased changes
 
 ---

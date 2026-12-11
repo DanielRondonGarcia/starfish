@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Offline regression suite
+        run: bash scripts/test-local.sh
+      - name: Lifecycle scenarios
+        run: bash tests/tvwebctl.test.sh
+      - name: ES5 syntax
+        run: |
+          npx --yes acorn@8 --ecma5 --silent server/tvweb.js
+          npx --yes acorn@8 --ecma5 --silent server/luminance.js
+          npx --yes acorn@8 --ecma5 --silent server/power-model.js
+      - name: Release archive builds twice, byte for byte
+        run: |
+          bash scripts/build-release.sh "$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js)" build/a
+          bash scripts/build-release.sh "$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js)" build/b
+          cmp "build/a/marmota-tv-$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js).tar.gz" \
+              "build/b/marmota-tv-$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js).tar.gz"
+
+  release:
+    # Publishing is a deliberate act: only a pushed v<version> tag runs this.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the declared version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          declared=$(sed -n "s/^var TVWEB_VERSION = '\(.*\)';.*/\1/p" server/tvweb.js)
+          [ "$version" = "$declared" ] || { echo "tag v$version does not match $declared" >&2; exit 1; }
+      - name: Build archive and checksums
+        run: bash scripts/build-release.sh "${GITHUB_REF_NAME#v}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marmota-tv-${{ github.ref_name }}
+          path: dist/*
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
