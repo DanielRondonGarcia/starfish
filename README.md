@@ -457,9 +457,12 @@ Full detail, including the MQTT ACL guidance and optional TLS, is in
 
 ## Documentation
 
-* [docs/SECURITY.md](docs/SECURITY.md) &mdash; threat model, SSH migration, MQTT hardening
-* [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) &mdash; up to 68 entities, universal media player, example automations
-* [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) &mdash; architecture, `/proc/lg` reference, platform quirks
+* [Architecture](docs/ARCHITECTURE.md) and [implementation notes](docs/IMPLEMENTATION.md) &mdash; runtime components, `/proc/lg` reference and platform quirks
+* [Security](docs/SECURITY.md) &mdash; access levels, SSH and MQTT hardening
+* [Home Assistant](docs/HOME-ASSISTANT.md) &mdash; MQTT Discovery, broker setup and example automations
+* [Energy model](docs/ENERGY-MODEL.md) &mdash; signal APL, experimental profiles and calibration limits
+* [Testing](docs/TESTING.md) and [compatibility](docs/COMPATIBILITY.md) &mdash; local regression suite and hardware evidence
+* [Changelog](CHANGELOG.md) &mdash; unreleased changes
 
 ---
 

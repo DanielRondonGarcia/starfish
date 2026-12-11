@@ -1,0 +1,11 @@
+# Changelog
+
+## Unreleased
+
+- Isolate the webOS service under `/var/lib/marmota-tv`, with a separate boot hook and default port 8090. Startup leaves existing host and screensaver mounts and third-party services alone.
+- Default to read-only monitoring, require authorization for controls, and remove Telnet installation fallback.
+- Distinguish audio-only screen off from standby and remove the misleading AVS current reading.
+- Report signal APL and add opt-in experimental power estimates with explicit profile and calibration labels.
+- Discover power, luminance and diagnostics under the existing Home Assistant device. Invalidate stale readings before marking a reconnected bridge online.
+- Add live Energy Monitoring to the dashboard without storing history on the TV. The administrator-only profile editor is pending independent review; it does not restart the service on save.
+- Add a single offline regression command and a separate hardware acceptance checklist.
