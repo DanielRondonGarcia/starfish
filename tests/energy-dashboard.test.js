@@ -265,3 +265,29 @@ test('an unanswered refresh does not keep old energy telemetry visible indefinit
   resolve(await stats(null).json());
   await pending;
 });
+
+test('expired stats cannot revive energy readings when response headers arrive late', async () => {
+  const page = dashboard();
+  await nextTurn();
+  await page.refresh(stats(experimental, sample, active));
+
+  let releaseOlder;
+  const older = page.refresh(new Promise(resolve => { releaseOlder = resolve; }));
+  for (let i = 0; i < 2; i++) {
+    page.advance(2000);
+    void page.refresh(new Promise(() => {}));
+  }
+
+  page.advance(2000);
+  let releaseNewer;
+  const newer = page.refresh(new Promise(resolve => { releaseNewer = resolve; }));
+  assert.deepEqual(page.energy(), noEnergy);
+
+  releaseOlder(stats(experimental, sample, active));
+  await older;
+  const afterLateReply = [page.read(), page.energy(), page.chart()];
+
+  releaseNewer({ ok: false, status: 503 });
+  await newer;
+  assert.deepEqual(afterLateReply, [unavailable, noEnergy, '']);
+});

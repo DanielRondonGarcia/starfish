@@ -1295,14 +1295,15 @@ function energyText(id, value) {
   setIfChanged(q(id), 'textContent', value);
 }
 
-function energySampleDeadline(sample, receivedAt, serverTime) {
+function energySampleDeadline(sample, requestedAt, receivedAt, serverTime) {
   if (!sample || !Number.isFinite(sample.sampledAtMs) || sample.sampledAtMs <= 0) return 0;
   const hasServerTime = Number.isFinite(serverTime);
   const age = (hasServerTime ? serverTime : receivedAt) - sample.sampledAtMs;
-  // HTTP Date has second precision. Use it to avoid comparing TV timestamps
-  // against a browser clock that may not agree with the TV.
+  // HTTP Date has second precision and the clocks may differ. In that case,
+  // anchor the remaining lifetime to request start to include delayed headers.
   if (age < (hasServerTime ? -999 : 0) || age >= ENERGY_MAX_AGE_MS) return 0;
-  return receivedAt + ENERGY_MAX_AGE_MS - Math.max(0, age);
+  const anchor = hasServerTime ? requestedAt : receivedAt;
+  return Math.min(requestedAt + ENERGY_MAX_AGE_MS, anchor + ENERGY_MAX_AGE_MS - Math.max(0, age));
 }
 
 function renderSignalLuminance(sample) {
@@ -1351,7 +1352,7 @@ function renderEstimatedPower(estimate) {
   energyText('energy-normalized-apl', normalized);
 }
 
-function renderEnergyMonitoring(stats, request, receivedAt, serverTime) {
+function renderEnergyMonitoring(stats, request, requestedAt, receivedAt, serverTime) {
   // Polls can overlap; an older reply must not restore unavailable readings.
   if (request < energyShown) return;
   energyShown = request;
@@ -1360,9 +1361,9 @@ function renderEnergyMonitoring(stats, request, receivedAt, serverTime) {
     power.systemOn === true && power.screenOn === true ? stats.video_luminance : null;
   const estimate = stats && stats.energy_estimate;
   const now = Date.now();
-  signalExpiresAt = energySampleDeadline(signal, receivedAt, serverTime);
-  estimateExpiresAt = energySampleDeadline(estimate, receivedAt, serverTime);
-  powerStateExpiresAt = stats ? receivedAt + ENERGY_MAX_AGE_MS : 0;
+  signalExpiresAt = energySampleDeadline(signal, requestedAt, receivedAt, serverTime);
+  estimateExpiresAt = energySampleDeadline(estimate, requestedAt, receivedAt, serverTime);
+  powerStateExpiresAt = stats ? requestedAt + ENERGY_MAX_AGE_MS : 0;
   renderSignalLuminance(signalExpiresAt > now ? signal : null);
   renderEstimatedPower(estimateExpiresAt > now ? estimate : null);
   energyText('energy-power-state', powerStateExpiresAt > now && power && typeof power.label === 'string' ?
@@ -1382,7 +1383,7 @@ async function tick() {
     const receivedAt = Date.now();
     const serverTime = Date.parse(r.headers && r.headers.get('Date'));
     const d = await r.json();
-    renderEnergyMonitoring(d, request, receivedAt, serverTime);
+    renderEnergyMonitoring(d, request, now, receivedAt, serverTime);
     document.body.classList.remove('stale');
     q('err').style.display = 'none';
     const firstData = !lastOk;
