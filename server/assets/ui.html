@@ -1252,7 +1252,13 @@ function row(k, val, pct, sub, warn) {
   q('row-' + k).classList.toggle('hi', pct >= warn);
 }
 
-function renderEstimatedPower(estimate) {
+let powerRequest = 0;
+let powerShown = 0;
+
+function renderEstimatedPower(estimate, request) {
+  // Polls can overlap; an older reply must not restore an unavailable reading.
+  if (request < powerShown) return;
+  powerShown = request;
   let value = 'Unavailable';
   let detail = 'Requires opt-in, a matching profile and a fresh sample.';
   if (estimate && estimate.kind === 'experimental_power_estimate' &&
@@ -1269,11 +1275,12 @@ function renderEstimatedPower(estimate) {
 }
 
 async function tick() {
+  const request = ++powerRequest;
   try {
     const r = await fetch(api('/api/stats'), { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status === 401 ? 'Unauthorised — token missing or wrong' : 'HTTP ' + r.status);
     const d = await r.json();
-    renderEstimatedPower(d.energy_estimate);
+    renderEstimatedPower(d.energy_estimate, request);
     document.body.classList.remove('stale');
     q('err').style.display = 'none';
     const firstData = !lastOk;
@@ -1588,7 +1595,7 @@ async function tick() {
     // so the columns are only worth filling once that has happened.
     if (firstData) relayout(true);
   } catch (e) {
-    renderEstimatedPower(null);
+    renderEstimatedPower(null, request);
     document.body.classList.add('stale');
     if (Date.now() - lastOk > 6000) showErr(e.message || 'TV unreachable');
   }

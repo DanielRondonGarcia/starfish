@@ -143,3 +143,26 @@ test('null, invalid or failed refreshes clear both the prior value and its prove
   }
   assert.equal(page.body.classList.contains('stale'), true);
 });
+
+test('an older stats reply cannot restore an estimate after a newer refresh fails', async () => {
+  const page = dashboard();
+  await nextTurn();
+  await page.refresh(stats(experimental));
+  assert.deepEqual(page.read(), [
+    '42.3 W', 'Experimental profile · Not a meter reading'
+  ]);
+
+  let resolve;
+  const earlier = page.refresh({
+    ok: true,
+    json: () => new Promise(r => { resolve = r; })
+  });
+  await nextTurn();
+
+  await page.refresh({ ok: false, status: 503 });
+  assert.deepEqual(page.read(), unavailable);
+
+  resolve(await stats(experimental).json());
+  await earlier;
+  assert.deepEqual(page.read(), unavailable);
+});
