@@ -50,7 +50,7 @@ T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` r
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
 T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
 T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
-T18 S18-S21 phase 6 — opt-in experimental power model, validated matching profiles, data freshness and provenance; ES5 unit and HTTP tests, CLI config example and deployment packaging. No HA entity or dashboard work in this phase.
+T18 S18-S21 phase 6 — opt-in HTTP power estimate with matching profiles, freshness and provenance — commit: 1979d68. Independent local verdict passed; OLED and MQTT differential unchanged (4/4). No TV deployment or meter calibration.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log
