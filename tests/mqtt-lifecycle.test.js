@@ -203,7 +203,36 @@ const ack = (conn, code = 0) => conn.socket.write(Buffer.from([0x20, 2, 0, code]
 const pingresp = conn => conn.socket.write(Buffer.from([0xd0, 0]));
 
 function registerTests() {
+
   const { test } = require('node:test');
+
+  test('reconnect publishes energy and diagnostics before exposing them as online', async t => {
+    const tv = await start(t);
+    const energy = 'lifecycle/energy';
+    const telemetry = 'lifecycle/telemetry';
+    const first = await tv.connect(1);
+    ack(first);
+    assert.ok(JSON.parse(await tv.pub(first, energy)).estimated_power > 0);
+
+    await tv.act({ ms: 6000, sample: 'hold' });
+    const mark = tv.mark();
+    first.socket.destroy();
+    await tv.timer(750, mark);
+    await tv.act({ ms: 750 });
+    const second = await tv.connect(2);
+    ack(second);
+    await tv.held();
+    await tv.act({ sample: 'release' });
+    await tv.pub(second, status);
+    await tv.pub(second, energy);
+    await tv.pub(second, telemetry);
+
+    const online = second.packets.findIndex(p => publication(p, status) === 'online');
+    const energyUpdate = second.packets.findIndex(p => publication(p, energy) !== undefined);
+    const diagnosticsUpdate = second.packets.findIndex(p => publication(p, telemetry) !== undefined);
+    assert.ok(online > energyUpdate && energyUpdate >= 0, 'energy must precede online');
+    assert.ok(online > diagnosticsUpdate && diagnosticsUpdate >= 0, 'diagnostics must precede online');
+  });
 
   test('CONNACK refusals grow to a bounded jittered retry; successful CONNACK resets it', async t => {
     const tv = await start(t);
@@ -444,7 +473,9 @@ function registerTests() {
     await tv.act({ ms: 750 });
     const second = await tv.connect(2);
     ack(second);
-    await tv.pub(second, status, 2);
+    // Discovery confirms the new session is ready without waiting for online.
+    await tv.pub(second, 'homeassistant/sensor/fixture/cpu_clock/config');
+    assert.equal(tv.pubs(second, status).length, 0);
     await tv.act({ sample: 'release' });
     assert.deepEqual(JSON.parse(await tv.pub(second, 'lifecycle/energy')), unavailable);
     assert.deepEqual(JSON.parse(await tv.pub(second, telemetryTopic)).diagnostics, emptyDiagnostics);

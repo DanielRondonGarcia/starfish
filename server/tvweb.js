@@ -5422,7 +5422,6 @@ function setupHomeAssistant() {
   function publishTelemetry() {
     if (!mqttClient.connected) return;
     var socket = mqttClient.client;
-    mqttClient.publish(statusTopic, 'online', true);
     collectStats(function(s, source) {
       if (!isCurrentSession(socket)) return;
       // Preserve the ordinary telemetry fallback without reviving diagnostic readings.
@@ -5475,6 +5474,8 @@ function setupHomeAssistant() {
         publishDiscovery();
       }
       publishEnergy(s, fresh);
+      // Announcing online first can revive a subscriber's previous value.
+      mqttClient.publish(statusTopic, 'online', true);
     });
   }
 
@@ -5484,7 +5485,6 @@ function setupHomeAssistant() {
     mqttStatus('connected', '');
     console.log('mqtt: connected to ' + CONFIG.mqtt.host + ':' + mqttClient.opts.port +
                 (useTls ? ' (tls)' : ' (plaintext)'));
-    mqttClient.publish(statusTopic, 'online', true);
     // Deliberately not asserting a screen state here: publishTelemetry below
     // sets it from what the TV reports. Publishing a retained 'ON' on every
     // reconnect meant a restart silently flipped Home Assistant back to on.
