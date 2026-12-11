@@ -26,6 +26,11 @@ S14 (defaults): "Deshabilita por defecto cualquier funcionalidad de Starfish que
 S16 (APL): "Implementa este cálculo preferiblemente dentro del runtime existente de Starfish, sin crear procesos externos innecesarios." "Verifica matemáticamente el algoritmo mediante pruebas unitarias."
 S17 (static frames): "No interpretes automáticamente un valor repetido como un sensor bloqueado: podría tratarse de contenido estático válido."
 
+S18 (formula): "P = P_base + K_modo × APL_normalizado^gamma × brillo_normalizado". "No consideres esta fórmula físicamente validada."
+S19 (explicit profiles): "Los coeficientes deben ser configurables y permitir calibración con un medidor energético externo." "El sensor de potencia estimada debe permanecer deshabilitado por defecto hasta que el usuario configure o acepte expresamente un perfil experimental."
+S20 (provenance): "Nunca presentes una estimación como una medición eléctrica real."
+S21 (model inputs): "APL de la señal." "Brillo OLED configurado." "Modo de imagen." "SDR, HDR o Dolby Vision." "Estado energético del televisor." "Visibilidad del panel." "Ahorro energético." "Limitación automática de brillo, cuando exista información disponible."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -45,6 +50,7 @@ T14 phase 3 — temporary read-only SSH run passed, including ten `/api/stats` r
 T15 S6,S13,S14 phase 4 — remove automatic host, saver and service mutations; refuse manual hosts changes if ownership is uncertain — commits: 018d41b, 6d96a1b (local verification complete, 19/19; live coexistence untested).
 T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preserve existing config — commits: 1c27d2e, 5473cda (9 mock scenarios plus independent recheck; read-only target inventory, no installation).
 T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
+T18 S18-S21 phase 6 — opt-in experimental power model, validated matching profiles, data freshness and provenance; ES5 unit and HTTP tests, CLI config example and deployment packaging. No HA entity or dashboard work in this phase.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

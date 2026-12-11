@@ -12,6 +12,9 @@
     "hostsAdblock": false,
     "videoLuminance": true
   },
+  "energy": {
+    "enabled": false
+  },
   "mqtt": {
     "enabled": false,
     "host": "",

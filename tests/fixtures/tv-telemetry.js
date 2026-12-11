@@ -5,6 +5,7 @@ var readFileSync = fs.readFileSync;
 var existsSync = fs.existsSync;
 var fixture = process.env.TV_FIXTURE || '';
 var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver', fixture_apl: 'Active', fixture_apl_missing: 'Active' };
+var energy = /^fixture_energy_(.+)$/.exec(fixture);
 var readFile = fs.readFile;
 var histogram = readFileSync(require('path').join(__dirname, 'histo0.txt'), 'utf8');
 fs.readFile = function (file, encoding, cb) {
@@ -23,14 +24,23 @@ if (fixture.indexOf('fixture_') === 0) {
     }
     if (file !== '/usr/bin/luna-send') return execFile.apply(this, arguments);
     var power = args.indexOf('luna://com.webos.service.tvpower/power/getPowerState') >= 0;
-    var response = power && states[fixture] ? { returnValue: true, state: states[fixture] } :
+    var state = energy ? (energy[1] === 'blanked' ? 'Screen Off' : 'Active') : states[fixture];
+    var response = power && state ? { returnValue: true, state: state } :
       { returnValue: false, state: 'Active' };
-    if (fixture === 'fixture_picture_primary' || fixture === 'fixture_picture_fallback') {
+    if (power && energy) console.log('power state read');
+    if (energy || fixture === 'fixture_picture_primary' || fixture === 'fixture_picture_fallback') {
       var primary = args.indexOf('luna://com.webos.service.settings/getSystemSettings');
       var alternate = args.indexOf('luna://com.webos.settingsservice/getSystemSettings');
       var payload = JSON.parse(args[args.length - 1]);
       if (payload.category === 'picture' && (primary >= 0 || alternate >= 0)) {
-        if (primary >= 0 && fixture === 'fixture_picture_fallback') {
+        if (energy) {
+          response = { returnValue: true, dimension: { dynamicRange: 'sdr' },
+            settings: { pictureMode: 'standard', backlight: '50', energySaving: 'off' } };
+          if (energy[1] === 'backlight') delete response.settings.backlight;
+          if (energy[1] === 'mode') delete response.settings.pictureMode;
+          if (energy[1] === 'range') delete response.dimension;
+          if (energy[1] === 'saving') delete response.settings.energySaving;
+        } else if (primary >= 0 && fixture === 'fixture_picture_fallback') {
           response = { returnValue: false, settings: { backlight: '5' } };
         } else {
           response = {

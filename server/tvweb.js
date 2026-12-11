@@ -22,6 +22,7 @@ var path = require('path');
 var execFile = child_process.execFile;
 var zlib = require('zlib');
 var luminance = require('./luminance');
+var powerModel = require('./power-model');
 
 /*
  * Bump on release, and tag the release to match: the dashboard turns this into
@@ -64,6 +65,9 @@ var CONFIG = {
     hostsAdblock: false,
     videoLuminance: true
   },
+
+  // File-only, experimental; enabling requires an explicit matching profile.
+  energy: { enabled: false },
 
   // Home Assistant & MQTT Integration
   mqtt: {
@@ -155,6 +159,7 @@ function loadConfig() {
   }
 }
 loadConfig();
+var estimatePower = powerModel.create(CONFIG.energy);
 
 /*
  * Command-line overrides, applied after the config file so they always win.
@@ -1816,9 +1821,9 @@ function collectStats(cb) {
                    a failed read is retried on the next collection. */
                 return luna('com.webos.settingsservice/getSystemSettings',
                   { category: 'picture', keys: ['backlight', 'pictureMode', 'energySaving', 'screenShift', 'logoLuminanceAdjust'] },
-                  function (alt) { applyPicture(alt, out); finishStats(out, flushStats); });
+                  function (alt) { applyPicture(alt, out); finishStats(out, flushStats, alt); });
               }
-              finishStats(out, flushStats);
+              finishStats(out, flushStats, pic);
             });
           });
         });
@@ -1876,9 +1881,14 @@ function readVideoLuminance(power, cb) {
   });
 }
 
-function finishStats(out, flushStats) {
+function finishStats(out, flushStats, rawPicture) {
   readVideoLuminance(out.powerState, function (sample) {
     out.video_luminance = sample;
+    if (estimatePower) {
+      var estimate = estimatePower(out.powerState, rawPicture, sample, Date.now());
+      // Keep the estimate out of the shared stats serialization used by MQTT.
+      if (estimate) Object.defineProperty(out, 'energyEstimate', { value: estimate });
+    }
     finishStatsWithLuminance(out, flushStats);
   });
 }
@@ -3678,7 +3688,13 @@ var server = http.createServer(function (req, res) {
   }
 
   if (pathname === '/api/stats') {
-    return collectStats(function (s) { send(res, 200, JSON.stringify(s)); });
+    return collectStats(function (s) {
+      var telemetry = {};
+      Object.keys(s).forEach(function (key) { telemetry[key] = s[key]; });
+      // A cached stats response can outlive the APL validity window.
+      telemetry.energy_estimate = powerModel.isRecent(s.energyEstimate, Date.now()) ? s.energyEstimate : null;
+      send(res, 200, JSON.stringify(telemetry));
+    });
   }
 
   if (pathname === '/api/settings' && req.method === 'GET') {

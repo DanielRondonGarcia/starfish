@@ -25,5 +25,94 @@ inferred from one white frame; compare known black and white patterns at both
 range settings before adopting a normalization. HDMI and native playback,
 paused video, blank or UI-only screens, HDR and Dolby Vision remain to be
 compared under controlled inputs. No HDR-specific histogram or normalization
-is selected automatically. No power model or watt sensor is enabled by this
-phase; any later estimates must be distinguished from an external meter.
+is selected automatically.
+
+## Experimental power estimate
+
+The HTTP `/api/stats` field `energy_estimate` is `null` by default. It is
+also `null` without an exact matching profile, a known active and visible
+panel, complete picture inputs, or a recent signal APL sample. This is
+not an electrical measurement. No estimate is made for standby, screen-off
+audio or the screen saver. The estimator reads the existing `tvpower`
+result and APL telemetry; it does not poll for another visibility reading.
+
+### File configuration
+
+Set `energy` in the server's JSON config (for example, the file passed to
+`node server/tvweb.js --config /path/to/config.json`). Changes take effect
+on restart. The dashboard settings endpoint does not read or write this
+section. Signal APL telemetry must remain enabled.
+
+Illustrative coefficients only, not calibrated for any TV and not shipped
+as an active profile:
+
+```json
+{
+  "energy": {
+    "enabled": true,
+    "profiles": [
+      {
+        "mode": "cinema",
+        "dynamicRange": "sdr",
+        "energySaving": "off",
+        "baseW": 20,
+        "gainW": 80,
+        "gamma": 2,
+        "aplMinPct": 0,
+        "aplMaxPct": 100,
+        "calibration": "experimental"
+      }
+    ]
+  }
+}
+```
+
+Opt-in requires the JSON boolean `true` and 1–16 profiles. Each profile
+must specify a unique, case-sensitive tuple of raw webOS picture mode,
+dynamic range (`sdr`, `hdr` or `dolbyHdr`), and energy-saving value. Mode
+and saving tokens use 1–64 ASCII letters, digits, underscores or hyphens.
+There are no wildcard profiles or inferred defaults. Invalid or duplicate
+profiles disable estimation. `baseW` must be positive, `gainW` nonnegative,
+their sum at most 1000 W, and `gamma` in [0.1, 5]. Endpoints are required
+numbers satisfying `0 <= aplMinPct < aplMaxPct <= 100`.
+
+The model is `baseW + gainW × normalizedApl^gamma × (backlight / 100)`.
+Backlight is the reported configured OLED brightness setting (0–100), not
+measured light. APL is the raw 32-bin signal histogram average in percent.
+`normalizedApl` is `(aplPct - aplMinPct) / (aplMaxPct - aplMinPct)` clamped
+to [0, 1]. The full domain uses 0 and 100; a fitted limited domain states
+its endpoints explicitly. Values outside a limited domain are clipped,
+not evidence that the fit extrapolates.
+
+The result contains `kind: "experimental_power_estimate"`, `watts`,
+`normalizedApl`, the matching `profile` tuple, and the APL sample's Unix
+timestamp in milliseconds (`sampledAtMs`). The APL sample must be less than
+five seconds old; the timestamp does not indicate when the picture settings
+were read or any electrical sample was taken. `calibration` is
+`"experimental"` unless the profile explicitly sets `"external-meter"`;
+the result then says `"declared_external_meter"`. The service cannot
+verify the declaration and never reports meter readings.
+
+### External meter calibration
+
+A plug-in wattmeter measuring the TV alone can supply reference readings.
+For a single picture mode, range and energy-saving setting, record
+time-aligned meter watts, signal APL and configured brightness across
+several APL levels and brightness settings. Keep the input path, audio
+load, and ambient conditions stable; leave the TV's protections enabled
+and avoid prolonged static bright patterns. Use brief, repeatable test
+windows that account for meter averaging. Fit the base, gain and exponent
+to part of those observations, then check residuals on separate content.
+Record the TV, firmware, input, fit domain and held-out errors alongside
+the coefficients. A dark active test is not standby or screen-off draw.
+SDR, HDR and Dolby Vision, or different saving settings, require separate
+fits rather than reuse of a nearby profile.
+
+This empirical formula is not physically validated. Signal APL discards
+colour and spatial information. HDR tone mapping, automatic brightness
+limiting (ABL), logo dimming, ambient-light adjustments, thermal state,
+audio and system tasks can change draw at the same modeled inputs. There
+is no established quantitative ABL input for a correction here, and the
+APL timestamp cannot establish when the underlying frame reached the
+panel. The model is not suitable for billing, cumulative energy, or
+inferring consumption in an untested mode.

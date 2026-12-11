@@ -44,11 +44,12 @@ SH
 cat > "$tmp/bin/scp" <<'SH'
 #!/usr/bin/env bash
 printf 'scp:%s\n' "${!#}" >> "$TRACE"
-if [ "${FAIL_LUMINANCE:-0}" = 1 ]; then
-  case ${!#} in
-    */luminance.js) echo 'mock: luminance transfer failed' >&2; exit 71 ;;
-  esac
-fi
+case "${!#}" in
+  */luminance.js)
+    if [ "${FAIL_LUMINANCE:-0}" = 1 ]; then echo 'mock: luminance transfer failed' >&2; exit 71; fi ;;
+  */power-model.js)
+    if [ "${FAIL_POWER_MODEL:-0}" = 1 ]; then echo 'mock: power-model transfer failed' >&2; exit 72; fi ;;
+esac
 exit 0
 SH
 cat > "$tmp/bin/curl" <<'SH'
@@ -127,4 +128,17 @@ export FAIL_LUMINANCE=1
 run 71
 grep -Fx 'mock: luminance transfer failed' "$tmp/stderr"
 absent '^scp:.*tvweb\.js$|tvwebctl restart|^curl:'
-printf '%s\n' '10 deploy preflight scenarios passed'
+unset FAIL_LUMINANCE
+
+export FAIL_POWER_MODEL=1
+run 72
+grep -Fx 'mock: power-model transfer failed' "$tmp/stderr"
+absent '^scp:.*tvweb\.js$|tvwebctl restart|^curl:'
+unset FAIL_POWER_MODEL
+
+run 0
+expected_order=$(printf '%s\n' \
+  'scp:root@mock-tv:/var/lib/marmota-tv/power-model.js' \
+  'scp:root@mock-tv:/var/lib/marmota-tv/tvweb.js')
+[ "$(grep -E '^scp:.*(power-model|tvweb)\.js$' "$TRACE")" = "$expected_order" ]
+printf '%s\n' '12 deploy preflight scenarios passed'

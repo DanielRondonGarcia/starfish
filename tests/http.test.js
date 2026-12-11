@@ -31,12 +31,17 @@ function start(conf, cb) {
     log += d;
     if (!done && log.indexOf('listening on') !== -1) {
       done = true;
-      cb({ port: conf.port, log: function () { return log; }, dir: dir, stop: function () { child.kill(); } });
+      cb({ port: conf.port, log: function () { return log; }, dir: dir, stop: function (onStop) {
+        if (child.exitCode !== null || child.signalCode !== null) return onStop();
+        child.once('exit', onStop);
+        child.kill();
+      } });
     }
   }
   child.stdout.on('data', onData);
   child.stderr.on('data', onData);
   child.on('exit', function () {
+    fs.rmSync(dir, { recursive: true, force: true });
     if (!done) { done = true; throw new Error('server exited before listening:\n' + log); }
   });
 }
@@ -276,6 +281,48 @@ test('disabled APL never reads the histogram', {
   });
 });
 
+var energyProfile = { mode: 'standard', dynamicRange: 'sdr', energySaving: 'off',
+  baseW: 20, gainW: 80, gamma: 2, aplMinPct: 0, aplMaxPct: 100, calibration: 'external-meter' };
+
+function energyCase(name, variant, energy, check) {
+  test(name, { device: { id: 'fixture_energy_' + variant }, energy: energy }, function (s, done) {
+    req(s.port, 'GET', '/api/stats', undefined, null, function (code, stats) {
+      assert.strictEqual(code, 200);
+      assert.strictEqual((s.log().match(/power state read/g) || []).length, 1);
+      check(stats);
+      done();
+    });
+  });
+}
+
+function noEstimate(stats) { assert.strictEqual(stats.energy_estimate, null); }
+energyCase('energy estimate defaults off with otherwise usable inputs', 'complete', undefined, function (stats) {
+  assert.ok(stats.video_luminance);
+  noEstimate(stats);
+});
+energyCase('opt-in alone does not supply coefficients', 'complete', { enabled: true }, noEstimate);
+var energyEnabled = { enabled: true, profiles: [energyProfile] };
+energyCase('opt-in exposes a declared meter-calibrated estimate, not a reading', 'complete',
+  energyEnabled, function (stats) {
+    var apl = stats.video_luminance.aplPct / 100;
+    assert.deepStrictEqual(stats.energy_estimate, { kind: 'experimental_power_estimate',
+      calibration: 'declared_external_meter', sampledAtMs: stats.video_luminance.sampledAtMs,
+      watts: 20 + 80 * Math.pow(apl, 2) * 0.5, normalizedApl: apl,
+      profile: { mode: 'standard', dynamicRange: 'sdr', energySaving: 'off' } });
+  });
+['backlight', 'mode', 'range', 'saving'].forEach(function (field) {
+  energyCase('display defaults do not substitute for missing energy input: ' + field,
+    field, energyEnabled, function (stats) {
+      assert.ok(stats.picture && stats.video_luminance);
+      noEstimate(stats);
+    });
+});
+energyCase('opt-in still leaves a blanked screen without a power estimate', 'blanked', energyEnabled, function (stats) {
+  assert.strictEqual(stats.powerState.screenOn, false);
+  assert.strictEqual(stats.video_luminance, null);
+  noEstimate(stats);
+});
+
 var failed = 0, idx = 0;
 (function run() {
   if (idx === cases.length) {
@@ -288,10 +335,11 @@ var failed = 0, idx = 0;
     function finish(err) {
       if (finished) return;
       finished = true;
-      s.stop();
-      if (err) { failed++; console.log('FAIL ' + c.name + '\n  ' + (err.message || err)); }
-      else console.log('ok   ' + c.name);
-      run();
+      s.stop(function () {
+        if (err) { failed++; console.log('FAIL ' + c.name + '\n  ' + (err.message || err)); }
+        else console.log('ok   ' + c.name);
+        run();
+      });
     }
     var d = require('domain').create();
     d.on('error', finish);

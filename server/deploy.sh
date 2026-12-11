@@ -29,8 +29,8 @@ use_ssh() {
   ssh "${SSH_OPTS[@]}" "root@$TV" true >/dev/null 2>&1
 }
 
-# Copy the required module before replacing the entrypoint that loads it.
-FILES="luminance.js tvwebctl assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
+# Copy required modules before replacing the entrypoint that loads them.
+FILES="luminance.js power-model.js tvwebctl assets/ui.html assets/fonts/Outfit.ttf assets/fonts/Manrope.ttf \
 assets/fonts/OFL-Outfit.txt assets/fonts/OFL-Manrope.txt tvweb.js"
 
 # ---------------------------------------------------------------- ssh path
