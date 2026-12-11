@@ -38,6 +38,9 @@ S24 (energy telemetry): "Home Assistant deberá poder calcular los kWh mediante 
 S25 (MQTT lifecycle): "Availability topics." "Last Will and Testament." "Reconexión automática con backoff." "Manejo de estados desconocidos y no disponibles." "Publicación de configuraciones Discovery retenidas." "Prevención de datos obsoletos." "Compatibilidad con MQTT autenticado." "TLS cuando el runtime lo permita."
 S26 (broker guide): "Documenta el despliegue de Mosquitto mediante Docker Compose para instalaciones de Home Assistant Container, incluyendo autenticación, ACL y configuración de red."
 
+S27 (energy dashboard): "Agrega una sección Energy Monitoring que permita visualizar:" "Potencia estimada." "APL actual." "Histograma de luminancia de 32 niveles." "Estado energético." "Perfil de estimación activo." "Estado de calibración."
+S28 (historical storage): "Evita duplicar innecesariamente el histórico almacenado por Home Assistant."
+
 ## Tasks
 
 T1 S1,S2 inline — read-only TV probe, baseline, docs/AUDIT.md — commit: 8cfeb6c (done)
@@ -59,9 +62,11 @@ T16 S13,S15 phase 4 — detect an occupied dashboard port before copying; preser
 T17 S16,S17 phase 5 — expose raw 32-bin `y0` signal APL on a known active screen — commits: d10c3ef, f44a2cf (isolated verification passed; read-only C5 fixture, no install).
 T18 S18-S21 phase 6 — opt-in HTTP power estimate with matching profiles, freshness and provenance — commit: 1979d68. Independent local verdict passed; OLED and MQTT differential unchanged (4/4). No TV deployment or meter calibration.
 T19 S19,S20,S22 — show the experimental estimate in Metrics → System — commits: 53c3bcb, e20436d. Verified rendering and failure/overlap behavior locally; no browser visual check or TV deployment.
-T20 S23,S24 phase 7 — add APL and opt-in power sensors on the existing device, with bounded, non-retained state and availability.
-T21 S25 phase 7 — MQTT session lifecycle, backoff, and stale state safeguards.
-T22 S26 phase 7 — Mosquitto Docker Compose documentation, restricted ACL and private access.
+T20 S23,S24 phase 7 — add APL and opt-in power sensors on the existing device — ebd3389.
+T21 S25 phase 7 — MQTT session lifecycle, backoff, and stale state safeguards — 9881cf0.
+T22 S26 phase 7 — Mosquitto Docker Compose, restricted ACL and private access — 8ce9ffe.
+T23 S23,S25 phase 7 — add missing read-only CPU frequency, per-core load, power, panel visibility and storage utilization if available, without duplicating existing telemetry entities.
+T24 S27,S28 phase 8 — first dashboard slice: energy monitoring section using existing theme and read-only poll, with 32-bin histogram, live APL, power state, expected/unavailable states and honest estimate provenance. No persistent energy history or deployment.
 Later phases remain in `docs/AUDIT.md`.
 
 ## Log

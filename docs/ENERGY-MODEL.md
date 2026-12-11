@@ -36,12 +36,15 @@ not an electrical measurement. No estimate is made for standby, screen-off
 audio or the screen saver. The estimator reads the existing `tvpower`
 result and APL telemetry; it does not poll for another visibility reading.
 
-The dashboard's **System** tab (formerly **Metrics**) shows **Estimated
-power** below the system readouts. It displays watts from the existing stats
-refresh, labeled with either the experimental profile or the declared
-external-meter calibration. An unavailable estimate replaces the prior value
-rather than showing zero. To activate the estimate, keep signal APL telemetry
-enabled and configure a matching profile as described below.
+The dashboard's **System → Energy Monitoring** group uses the existing stats
+refresh. It shows power state, raw signal APL, and a 32-bin histogram (dark to
+bright, with bar heights relative to the busiest bin). A fresh estimate adds
+modeled watts, the active profile, normalized APL, and its experimental or
+declared external-meter calibration label. Missing, stale, or failed readings
+are cleared rather than shown as zero. The dashboard keeps no energy history;
+Home Assistant can integrate the estimated watts as described below. To
+activate the estimate, keep signal APL telemetry enabled and configure a
+matching profile.
 
 ### File configuration
 

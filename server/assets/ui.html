@@ -198,6 +198,13 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:24p
 .cols .v{font-family:'Outfit';font-weight:300;font-size:24px;color:var(--w100);margin-top:6px}
 .cols .sub{overflow:visible;text-overflow:clip}
 
+.energy-readouts{grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));overflow-wrap:anywhere}
+.energy-chart{margin-top:26px}
+.energy-histogram{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));align-items:end;
+                  gap:2px;height:52px;margin-top:10px;border-bottom:1px solid var(--w12)}
+.energy-histogram i{background:var(--w35)}
+.energy-histogram:empty,.energy-histogram:empty + .meta{display:none}
+
 /* ---- layout grid (2-column on desktop, single on mobile) ---- */
 /* Tabs. The page had grown to four things stacked vertically, three of which
    matter only some of the time. */
@@ -621,14 +628,40 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
     <div class="grp-sec" data-col="0">
       <div class="grp">System</div>
       <section class="readouts" id="readouts"></section>
-      <div class="cols">
+    </div>
+
+    <section class="grp-sec" data-col="0" aria-labelledby="energy-heading">
+      <h2 class="grp" id="energy-heading">Energy Monitoring</h2>
+      <div class="cols energy-readouts">
         <div>
           <div class="lbl">Estimated power</div>
           <div class="v num" id="estimated-power">Loading…</div>
           <div class="sub" id="estimated-power-detail"></div>
         </div>
+        <div>
+          <div class="lbl">Raw signal APL</div>
+          <div class="v num" id="energy-apl">Loading…</div>
+        </div>
+        <div>
+          <div class="lbl">Power state</div>
+          <div class="v" id="energy-power-state">Loading…</div>
+        </div>
+        <div>
+          <div class="lbl">Normalized APL</div>
+          <div class="v num" id="energy-normalized-apl">Loading…</div>
+        </div>
+        <div>
+          <div class="lbl">Active estimate profile</div>
+          <div class="sub" id="energy-profile">Loading…</div>
+        </div>
       </div>
-    </div>
+      <figure class="energy-chart">
+        <figcaption class="lbl">Signal luminance histogram</figcaption>
+        <div class="energy-histogram" id="energy-histogram" aria-hidden="true"></div>
+        <div class="meta num" aria-hidden="true"><span>Dark (0)</span><span>Bright (31)</span></div>
+        <p class="sub" id="energy-histogram-summary"></p>
+      </figure>
+    </section>
 
     <div class="grp-sec" id="luxblock" data-col="2" hidden>
       <div class="grp">Ambient</div>
@@ -1252,15 +1285,47 @@ function row(k, val, pct, sub, warn) {
   q('row-' + k).classList.toggle('hi', pct >= warn);
 }
 
-let powerRequest = 0;
-let powerShown = 0;
+const ENERGY_MAX_AGE_MS = 5000;
+const ENERGY_UNAVAILABLE = 'Unavailable';
+let energyRequest = 0;
+let energyShown = 0;
+let signalExpiresAt = Infinity, estimateExpiresAt = Infinity, powerStateExpiresAt = Infinity;
 
-function renderEstimatedPower(estimate, request) {
-  // Polls can overlap; an older reply must not restore an unavailable reading.
-  if (request < powerShown) return;
-  powerShown = request;
-  let value = 'Unavailable';
+function energyText(id, value) {
+  setIfChanged(q(id), 'textContent', value);
+}
+
+function energySampleDeadline(sample, receivedAt, serverTime) {
+  if (!sample || !Number.isFinite(sample.sampledAtMs) || sample.sampledAtMs <= 0) return 0;
+  const hasServerTime = Number.isFinite(serverTime);
+  const age = (hasServerTime ? serverTime : receivedAt) - sample.sampledAtMs;
+  // HTTP Date has second precision. Use it to avoid comparing TV timestamps
+  // against a browser clock that may not agree with the TV.
+  if (age < (hasServerTime ? -999 : 0) || age >= ENERGY_MAX_AGE_MS) return 0;
+  return receivedAt + ENERGY_MAX_AGE_MS - Math.max(0, age);
+}
+
+function renderSignalLuminance(sample) {
+  const bins = sample && sample.bins;
+  let peak = 0;
+  if (sample && Number.isFinite(sample.aplPct) && sample.aplPct >= 0 && sample.aplPct <= 100 &&
+      Array.isArray(bins) && bins.length === 32) {
+    for (const count of bins) {
+      if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) { peak = 0; break; }
+      peak = Math.max(peak, count);
+    }
+  }
+  energyText('energy-apl', peak ? sample.aplPct.toFixed(1) + '%' : ENERGY_UNAVAILABLE);
+  energyText('energy-histogram-summary', peak ? `32 bins · Peak: bin ${bins.indexOf(peak)} (${peak} counts)` : 'Histogram unavailable.');
+  setIfChanged(q('energy-histogram'), 'innerHTML', peak ? bins.map(count =>
+    `<i style="height:${(count / peak * 100).toFixed(2)}%"></i>`).join('') : '');
+}
+
+function renderEstimatedPower(estimate) {
+  let value = ENERGY_UNAVAILABLE;
   let detail = 'Requires opt-in, a matching profile and a fresh sample.';
+  let profile = ENERGY_UNAVAILABLE;
+  let normalized = ENERGY_UNAVAILABLE;
   if (estimate && estimate.kind === 'experimental_power_estimate' &&
       Number.isFinite(estimate.watts) && estimate.watts > 0) {
     const calibration = estimate.calibration;
@@ -1268,19 +1333,56 @@ function renderEstimatedPower(estimate, request) {
       value = estimate.watts.toFixed(1) + ' W';
       detail = (calibration === 'experimental' ? 'Experimental profile' : 'Declared external-meter calibration') +
         ' · Not a meter reading';
+      const p = estimate.profile;
+      const token = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s);
+      if (p && token(p.mode) && token(p.energySaving)) {
+        const range = p.dynamicRange;
+        if (range === 'sdr' || range === 'hdr' || range === 'dolbyHdr') {
+          profile = `${p.mode} · ${range === 'dolbyHdr' ? 'Dolby Vision' : range.toUpperCase()} · Energy saving: ${p.energySaving}`;
+        }
+      }
+      const apl = estimate.normalizedApl;
+      if (Number.isFinite(apl) && apl >= 0 && apl <= 1) normalized = (apl * 100).toFixed(1) + '%';
     }
   }
-  setIfChanged(q('estimated-power'), 'textContent', value);
-  setIfChanged(q('estimated-power-detail'), 'textContent', detail);
+  energyText('estimated-power', value);
+  energyText('estimated-power-detail', detail);
+  energyText('energy-profile', profile);
+  energyText('energy-normalized-apl', normalized);
+}
+
+function renderEnergyMonitoring(stats, request, receivedAt, serverTime) {
+  // Polls can overlap; an older reply must not restore unavailable readings.
+  if (request < energyShown) return;
+  energyShown = request;
+  const power = stats && stats.powerState;
+  const signal = power && typeof power.raw === 'string' && power.raw.toLowerCase() === 'active' &&
+    power.systemOn === true && power.screenOn === true ? stats.video_luminance : null;
+  const estimate = stats && stats.energy_estimate;
+  const now = Date.now();
+  signalExpiresAt = energySampleDeadline(signal, receivedAt, serverTime);
+  estimateExpiresAt = energySampleDeadline(estimate, receivedAt, serverTime);
+  powerStateExpiresAt = stats ? receivedAt + ENERGY_MAX_AGE_MS : 0;
+  renderSignalLuminance(signalExpiresAt > now ? signal : null);
+  renderEstimatedPower(estimateExpiresAt > now ? estimate : null);
+  energyText('energy-power-state', powerStateExpiresAt > now && power && typeof power.label === 'string' ?
+    (power.label.trim() || ENERGY_UNAVAILABLE) : ENERGY_UNAVAILABLE);
 }
 
 async function tick() {
-  const request = ++powerRequest;
+  const request = ++energyRequest;
+  // Age out the display even if an in-flight stats request has not settled.
+  const now = Date.now();
+  if (signalExpiresAt <= now) renderSignalLuminance(null);
+  if (estimateExpiresAt <= now) renderEstimatedPower(null);
+  if (powerStateExpiresAt <= now) energyText('energy-power-state', ENERGY_UNAVAILABLE);
   try {
     const r = await fetch(api('/api/stats'), { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status === 401 ? 'Unauthorised — token missing or wrong' : 'HTTP ' + r.status);
+    const receivedAt = Date.now();
+    const serverTime = Date.parse(r.headers && r.headers.get('Date'));
     const d = await r.json();
-    renderEstimatedPower(d.energy_estimate, request);
+    renderEnergyMonitoring(d, request, receivedAt, serverTime);
     document.body.classList.remove('stale');
     q('err').style.display = 'none';
     const firstData = !lastOk;
@@ -1595,7 +1697,7 @@ async function tick() {
     // so the columns are only worth filling once that has happened.
     if (firstData) relayout(true);
   } catch (e) {
-    renderEstimatedPower(null, request);
+    renderEnergyMonitoring(null, request);
     document.body.classList.add('stale');
     if (Date.now() - lastOk > 6000) showErr(e.message || 'TV unreachable');
   }
