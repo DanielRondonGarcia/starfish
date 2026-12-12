@@ -854,6 +854,16 @@ footer{margin-top:38px;font-size:12px;letter-spacing:.10em;text-transform:upperc
              change with the dynamic range of what is playing. -->
         <div class="btns" id="picmodes"></div>
       </div>
+      <div class="set"><div class="lbl">TruMotion &middot; <span id="trumotion-lbl" class="num">&mdash;</span></div>
+        <div class="btns" id="trumotion"></div>
+      </div>
+      <div class="set"><div class="lbl">Super Resolution &middot; <span id="superres-lbl" class="num">&mdash;</span></div>
+        <div class="btns" id="superres"></div>
+      </div>
+      <div class="sub">Applies to the active input and picture mode. Game mode is not changed.
+        TruMotion can add input lag; neither setting increases console FPS.</div>
+      <div class="sub" id="picture-processing-status" role="status"></div>
+
 
     </details>
 
@@ -1825,6 +1835,86 @@ function setVersion(v) {
 
 function showErr(m) { const e = q('err'); e.textContent = m; e.style.display = 'block'; }
 
+const MOTION_LABELS = {
+  off: 'Off', cinemaClear: 'Cinematic Movement', natural: 'Natural', smooth: 'Smooth', user: 'User', clear: 'Clear',
+  low: 'Low', medium: 'Medium', high: 'High'
+};
+let pictureProcessingWritable = false;
+let pictureProcessingBusy = false;
+let pictureProcessingPending = false;
+let pictureProcessingRevision = 0;
+let pictureProcessingTimer;
+const pictureProcessingPanel = q('disc-display');
+const pictureProcessingStatus = q('picture-processing-status');
+
+function motionButtons(id, action, state) {
+  const box = q(id);
+  const vals = state ? state.options : [];
+  const sig = vals.join(',');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.textContent = '';
+    for (const value of vals) {
+      const button = document.createElement('button');
+      button.textContent = MOTION_LABELS[value] || value;
+      button.dataset.v = value;
+      button.onclick = () => changePictureProcessing(action, value);
+      box.appendChild(button);
+    }
+  }
+  for (const button of box.querySelectorAll('button')) {
+    const selected = button.dataset.v === state.value;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+    button.disabled = pictureProcessingBusy || !pictureProcessingWritable;
+  }
+  q(id + '-lbl').textContent = !state ? 'Unavailable' : state.reason || MOTION_LABELS[state.value] || state.value;
+}
+
+async function refreshPictureProcessing() {
+  if (pictureProcessingPending || pictureProcessingBusy || !pictureProcessingPanel.open || q('tab-control').hidden) return;
+  pictureProcessingPending = true;
+  const revision = pictureProcessingRevision;
+  let state;
+  try {
+    const r = await fetch(api('/api/picture-processing'), { cache: 'no-store' });
+    if (r.ok) state = await r.json();
+  } catch (e) {
+    // An unreachable TV must not leave controls that look available.
+  } finally {
+    pictureProcessingPending = false;
+  }
+  if (revision !== pictureProcessingRevision) {
+    refreshPictureProcessing();
+    return;
+  }
+  motionButtons('trumotion', 'truMotion', state && state.truMotion);
+  motionButtons('superres', 'superResolution', state && state.superResolution);
+}
+
+async function changePictureProcessing(action, value) {
+  if (pictureProcessingBusy || !pictureProcessingWritable) return;
+  pictureProcessingBusy = true;
+  pictureProcessingRevision++;
+  pictureProcessingPanel.querySelectorAll('#trumotion button, #superres button').forEach(button => { button.disabled = true; });
+  pictureProcessingStatus.textContent = 'Applying\u2026';
+  try {
+    const result = await c(action, value);
+    pictureProcessingStatus.textContent = result && result.ok ? 'Confirmed by the TV' : (result && result.error) || 'Change failed';
+  } finally {
+    pictureProcessingBusy = false;
+    await refreshPictureProcessing();
+  }
+}
+
+pictureProcessingPanel.addEventListener('toggle', () => {
+  clearInterval(pictureProcessingTimer);
+  if (!pictureProcessingPanel.open) return;
+  pictureProcessingStatus.textContent = '';
+  refreshPictureProcessing();
+  pictureProcessingTimer = setInterval(refreshPictureProcessing, 3000);
+});
+
 async function c(action, value) {
   try {
     const r = await fetch(api('/api/control'), {
@@ -1873,6 +1963,8 @@ function pw(a) {
 }
 
 fetch(api('/api/caps')).then(r => r.json()).then(cp => {
+  pictureProcessingWritable = cp.allowControl === true;
+  refreshPictureProcessing();
   /* Read-only mode: the server refuses every control, so the buttons say so
      instead of failing one by one. */
   if (!cp.allowControl) {

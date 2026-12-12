@@ -5,6 +5,11 @@ var readFileSync = fs.readFileSync;
 var existsSync = fs.existsSync;
 var fixture = process.env.TV_FIXTURE || '';
 var states = { fixture_screen_off: 'Screen Off', fixture_saver: 'Screen Saver', fixture_apl: 'Active', fixture_apl_missing: 'Active' };
+var pictureProcessing = /^fixture_picture_motion_(.+)$/.exec(fixture);
+var processingScenario = pictureProcessing && pictureProcessing[1];
+var processingMode = processingScenario === 'game' ? 'hdrGame' : 'cinema';
+var processingSettings = { truMotionMode: 'off', superResolution: 'low' };
+var heldProcessingRead = false;
 var energy = /^fixture_energy_(.+)$/.exec(fixture);
 var readFile = fs.readFile;
 var writeFile = fs.writeFile;
@@ -65,6 +70,45 @@ if (fixture.indexOf('fixture_') === 0) {
     var response = power && state ? { returnValue: true, state: state } :
       { returnValue: false, state: 'Active' };
     if (power && energy) console.log('power state read');
+    if (pictureProcessing) {
+      var profile = { pictureMode: processingMode, input: 'hdmi2', dynamicRange: processingMode === 'hdrGame' ? 'hdr' : 'sdr' };
+      var mPayload = JSON.parse(args[args.length - 1]);
+      var mUri = args[args.length - 2];
+      var ext = function (vals) {
+        return { returnValue: true, values: { arrayExt: vals.map(function (v) {
+          return { value: v, visible: v !== 'clear', active: true };
+        }) } };
+      };
+      if (/getSystemSettingValues$/.test(mUri) && mPayload.key === 'truMotionMode') {
+        response = ext(['off', 'cinemaClear', 'natural', 'smooth', 'user', 'clear']);
+        if (processingScenario === 'profile_race') processingMode = 'hdrGame';
+      } else if (/getSystemSettingValues$/.test(mUri) && mPayload.key === 'superResolution') {
+        response = ext(['off', 'low', 'medium', 'high']);
+      } else if (/getSystemSettings$/.test(mUri) && mPayload.keys && mPayload.keys.indexOf('truMotionMode') >= 0) {
+        response = { returnValue: true, dimension: profile, settings: processingSettings };
+        if (processingScenario === 'app') {
+          response = { returnValue: false, errorKey: ['truMotionMode'],
+            dimension: { pictureMode: 'cinema', input: 'default' }, settings: { superResolution: 'low' } };
+        }
+        if (processingScenario === 'stale_read' && !heldProcessingRead) {
+          heldProcessingRead = true;
+          var snapshot = JSON.stringify(response);
+          process.once('message', function () { cb(null, snapshot); });
+          process.send('processing read held');
+          return;
+        }
+      } else if (/getSystemSettings$/.test(mUri) && mPayload.category === 'picture') {
+        response = { returnValue: true, dimension: profile,
+          settings: { pictureMode: profile.pictureMode, backlight: '50', energySaving: 'off' } };
+      } else if (/setSystemSettings$/.test(mUri)) {
+        console.log('set ' + JSON.stringify(mPayload));
+        if (processingScenario !== 'ignored') Object.keys(mPayload.settings).forEach(function (key) {
+          if (key === 'pictureMode') processingMode = mPayload.settings[key];
+          else processingSettings[key] = mPayload.settings[key];
+        });
+        response = { returnValue: true };
+      }
+    }
     if (energy || fixture === 'fixture_picture_primary' || fixture === 'fixture_picture_fallback') {
       var primary = args.indexOf('luna://com.webos.service.settings/getSystemSettings');
       var alternate = args.indexOf('luna://com.webos.settingsservice/getSystemSettings');

@@ -659,6 +659,111 @@ function pictureModes(cb) {
     });
 }
 
+var PICTURE_PROCESSING = {
+  truMotion: { key: 'truMotionMode', values: ['off', 'cinemaClear', 'natural', 'smooth', 'user', 'clear'] },
+  superResolution: { key: 'superResolution', values: ['off', 'low', 'medium', 'high'] }
+};
+var PICTURE_SETTINGS = 'com.webos.service.settings/';
+var PICTURE_SETTINGS_ALT = 'com.webos.settingsservice/';
+var pictureProcessingCache = {};
+
+function clearPictureProcessingCache() { pictureProcessingCache = {}; }
+
+function getPictureProcessing(cb) {
+  // Keep every read in this request on the same generation, including option
+  // lookups that start after a write has invalidated its settings read.
+  var generation = pictureProcessingCache;
+  pictureProcessing(function (uri, payload, done) {
+    var key = uri + '|' + JSON.stringify(payload);
+    var hit = generation[key];
+    if (hit && Date.now() - hit.t < 10000) return done(hit.v);
+    luna(uri, payload, function (value) {
+      if (value && generation === pictureProcessingCache) generation[key] = { t: Date.now(), v: value };
+      done(value);
+    });
+  }, ['truMotion', 'superResolution'], cb);
+}
+
+function readPictureProcessing(service, read, cb) {
+  read(service + 'getSystemSettings', {
+    category: 'picture', keys: ['pictureMode', 'truMotionMode', 'superResolution']
+  }, cb);
+}
+
+function pictureProcessing(read, keys, cb) {
+  readPictureProcessing(PICTURE_SETTINGS, read, function (res) {
+    if (res && res.settings) return options(PICTURE_SETTINGS, res);
+    readPictureProcessing(PICTURE_SETTINGS_ALT, read, function (alt) { options(PICTURE_SETTINGS_ALT, alt); });
+  });
+  function options(service, res) {
+    var result = {};
+    var dimension = (res && res.dimension) || {};
+    var settings = (res && res.settings) || {};
+    var mode = dimension.pictureMode || settings.pictureMode;
+    function next(i) {
+      if (i === keys.length) return cb(result, service, dimension);
+      var name = keys[i];
+      var spec = PICTURE_PROCESSING[name];
+      // The C5 can return a partial settings object with returnValue:false.
+      var value = spec.values.indexOf(settings[spec.key]) >= 0 ? settings[spec.key] : null;
+      var entry = result[name] = { value: value, options: [], reason: '' };
+      if (mode && /game/i.test(mode)) entry.reason = 'Unavailable in Game mode';
+      else if (value === null || !mode || !dimension.input) entry.reason = 'Current setting unavailable';
+      if (entry.reason) return next(i + 1);
+      read(service + 'getSystemSettingValues', { category: 'picture', key: spec.key }, function (r) {
+        var values = r && r.returnValue === true && r.values && r.values.arrayExt;
+        if (Array.isArray(values)) entry.options = values.filter(function (item) {
+          return item && item.visible === true && item.active !== false && spec.values.indexOf(item.value) >= 0;
+        }).map(function (item) { return item.value; });
+        if (!entry.options.length) entry.reason = 'No selectable options for the active picture profile';
+        next(i + 1);
+      });
+    }
+    next(0);
+  }
+}
+
+function samePictureProfile(expected, actual) {
+  return !!actual && ['input', 'pictureMode', 'dynamicRange'].every(function (key) {
+    return typeof expected[key] === 'string' && expected[key].trim() && expected[key] === actual[key];
+  });
+}
+
+function setPictureProcessing(action, value, cb) {
+  var spec = PICTURE_PROCESSING[action];
+  if (spec.values.indexOf(value) < 0) return cb({ ok: false, error: 'Invalid picture processing value' });
+  pictureProcessing(luna, [action], function (state, service, dimension) {
+    var current = state[action];
+    if (current.reason) return cb({ ok: false, error: current.reason });
+    if (current.options.indexOf(value) < 0) {
+      return cb({ ok: false, error: 'Option unavailable for the active picture profile' });
+    }
+    // Option discovery can outlast a source change. Verify the active scope,
+    // then address it explicitly in case the source changes again at dispatch.
+    readPictureProcessing(service, luna, function (active) {
+      var scope = active && active.dimension;
+      if (!samePictureProfile(dimension, scope)) {
+        return cb({ ok: false, error: 'The active picture profile changed or could not be confirmed' });
+      }
+      var activeValue = active.settings && active.settings[spec.key];
+      if (spec.values.indexOf(activeValue) < 0) return cb({ ok: false, error: 'Current setting unavailable' });
+      if (activeValue === value) return cb({ ok: true });
+      var settings = {};
+      settings[spec.key] = value;
+      luna(service + 'setSystemSettings', { category: 'picture', settings: settings, dimension: scope }, function (r) {
+        if (!(r && r.returnValue === true)) return cb({ ok: false, error: 'The TV refused the change' });
+        clearPictureProcessingCache();
+        clearLunaCache();
+        readPictureProcessing(service, luna, function (updated) {
+          var confirmed = samePictureProfile(scope, updated && updated.dimension) &&
+            updated.settings && updated.settings[spec.key] === value;
+          cb(confirmed ? { ok: true } : { ok: false, error: 'The TV did not confirm the change' });
+        });
+      });
+    });
+  });
+}
+
 function formatPicMode(mode) {
   if (!mode) return 'Standard';
   return PIC_MODE_MAP[mode] || mode;
@@ -3049,9 +3154,15 @@ function doControl(action, value, cb, via) {
         var pPayload = { category: 'picture', settings: { pictureMode: pMode } };
         if (cur && cur.dimension) pPayload.dimension = cur.dimension;
         luna('com.webos.service.settings/setSystemSettings', pPayload, function (r) {
+          if (r && r.returnValue) clearPictureProcessingCache();
           cb({ ok: !!(r && r.returnValue) });
         });
       });
+
+    case 'truMotion':
+    case 'superResolution':
+      if (via !== 'http') return cb({ ok: false, error: 'Dashboard control only' });
+      return setPictureProcessing(action, value, cb);
 
     case 'sound_output':
     case 'soundOutput':
@@ -3847,6 +3958,10 @@ var server = http.createServer(function (req, res) {
       telemetry.energy_estimate = powerModel.isRecent(s.energyEstimate, Date.now()) ? s.energyEstimate : null;
       send(res, 200, JSON.stringify(telemetry));
     });
+  }
+
+  if (pathname === '/api/picture-processing' && req.method === 'GET') {
+    return getPictureProcessing(function (state) { send(res, 200, JSON.stringify(state)); });
   }
 
   if (pathname === '/api/energy-settings' && (req.method === 'GET' || req.method === 'POST')) {

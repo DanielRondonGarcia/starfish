@@ -22,16 +22,19 @@ function start(conf, cb) {
   conf.port = nextPort++;
   conf.host = '127.0.0.1';
   fs.writeFileSync(file, JSON.stringify(conf));
+  var fixture = conf.device && conf.device.id || '';
+  var stdio = ['ignore', 'pipe', 'pipe'];
+  if (fixture === 'fixture_picture_motion_stale_read') stdio.push('ipc');
   var child = spawn(process.execPath, ['-r', path.join(__dirname, 'fixtures', 'tv-telemetry.js'), SERVER, '--config', file], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.assign({}, process.env, { TV_FIXTURE: conf.device && conf.device.id || '' })
+    stdio: stdio,
+    env: Object.assign({}, process.env, { TV_FIXTURE: fixture })
   });
   var log = '', done = false;
   function onData(d) {
     log += d;
     if (!done && log.indexOf('listening on') !== -1) {
       done = true;
-      cb({ port: conf.port, log: function () { return log; }, dir: dir, stop: function (onStop) {
+      cb({ port: conf.port, log: function () { return log; }, dir: dir, child: child, stop: function (onStop) {
         if (child.exitCode !== null || child.signalCode !== null) return onStop();
         child.once('exit', onStop);
         child.kill();
@@ -228,6 +231,117 @@ statsCase('picture settings come from the primary settings service', 'fixture_pi
 statsCase('picture settings fall back to com.webos.settingsservice', 'fixture_picture_fallback', function (stats) {
   assert.strictEqual(stats.picture.backlight, 80);
   assert.strictEqual(stats.picture.mode_raw, 'cinema');
+});
+function processingCase(name, scenario, checks) {
+  test(name, { allowControl: true, token: 't', device: { id: 'fixture_picture_motion_' + scenario } }, function (s, done) {
+    var i = 0;
+    function next() {
+      if (i === checks.length) return done();
+      var step = checks[i++];
+      var control = typeof step[0] === 'string';
+      req(s.port, control ? 'POST' : 'GET', control ? '/api/control' : '/api/picture-processing',
+        control ? { action: step[0], value: step[1] } : undefined, { 'X-Auth-Token': 't' }, function (code, result) {
+          assert.strictEqual(code, 200);
+          if (control) {
+            assert.deepStrictEqual(result, step[2] ? { ok: false, error: step[2] } : { ok: true });
+            if (step[3]) assert.ok(!s.log().includes('set {'), s.log());
+          } else {
+            assert.deepStrictEqual(result, step[0]);
+          }
+          next();
+        });
+    }
+    next();
+  });
+}
+
+var tmModes = ['off', 'cinemaClear', 'natural', 'smooth', 'user'];
+var srModes = ['off', 'low', 'medium', 'high'];
+processingCase('picture processing exposes only readable, selectable options', 'app', [
+  [{ truMotion: { value: null, options: [], reason: 'Current setting unavailable' },
+     superResolution: { value: 'low', options: srModes, reason: '' } }],
+  ['truMotion', 'smooth', 'Current setting unavailable', true]
+]);
+processingCase('each picture processing control can be enabled and turned off', 'cinema', [
+  [{ truMotion: { value: 'off', options: tmModes, reason: '' },
+     superResolution: { value: 'low', options: srModes, reason: '' } }],
+  ['truMotion', 'natural'], ['superResolution', 'high'],
+  [{ truMotion: { value: 'natural', options: tmModes, reason: '' },
+     superResolution: { value: 'high', options: srModes, reason: '' } }],
+  ['truMotion', 'off'], ['superResolution', 'off'],
+  [{ truMotion: { value: 'off', options: tmModes, reason: '' },
+     superResolution: { value: 'off', options: srModes, reason: '' } }]
+]);
+processingCase('Game mode blocks picture processing without writing', 'game', [
+  ['truMotion', 'smooth', 'Unavailable in Game mode', true],
+  ['superResolution', 'high', 'Unavailable in Game mode', true]
+]);
+processingCase('unselectable and unknown settings do not write', 'cinema', [
+  ['truMotion', 'clear', 'Option unavailable for the active picture profile', true],
+  ['superResolution', 'ultra', 'Invalid picture processing value', true]
+]);
+processingCase('an acknowledged but unapplied picture setting is not a success', 'ignored', [
+  ['truMotion', 'smooth', 'The TV did not confirm the change']
+]);
+
+function processingWrites(s) {
+  return s.log().split('\n').filter(function (line) { return line.indexOf('set {') === 0; }).map(function (line) {
+    return JSON.parse(line.slice(4));
+  });
+}
+
+function gameProcessing(truMotion) {
+  return { truMotion: { value: truMotion, options: [], reason: 'Unavailable in Game mode' },
+    superResolution: { value: 'low', options: [], reason: 'Unavailable in Game mode' } };
+}
+
+test('a picture read held across a confirmed write cannot repopulate the cache', {
+  allowControl: true, token: 't', device: { id: 'fixture_picture_motion_stale_read' }
+}, function (s, done) {
+  var auth = { 'X-Auth-Token': 't' };
+  s.child.once('message', function (message) {
+    assert.strictEqual(message, 'processing read held');
+    req(s.port, 'POST', '/api/control', { action: 'truMotion', value: 'smooth' }, auth, function (code, result) {
+      assert.strictEqual(code, 200);
+      assert.deepStrictEqual(result, { ok: true });
+      s.child.send('release processing read');
+    });
+  });
+  req(s.port, 'GET', '/api/picture-processing', undefined, auth, function (heldCode, held) {
+    assert.strictEqual(heldCode, 200);
+    assert.strictEqual(held.truMotion.value, 'off');
+    req(s.port, 'GET', '/api/picture-processing', undefined, auth, function (code, current) {
+      assert.strictEqual(code, 200);
+      assert.deepStrictEqual(current, { truMotion: { value: 'smooth', options: tmModes, reason: '' },
+        superResolution: { value: 'low', options: srModes, reason: '' } });
+      assert.deepStrictEqual(processingWrites(s), [{ category: 'picture', settings: { truMotionMode: 'smooth' },
+        dimension: { pictureMode: 'cinema', input: 'hdmi2', dynamicRange: 'sdr' } }]);
+      req(s.port, 'POST', '/api/control', { action: 'pictureMode', value: 'game' }, auth, function (modeCode, result) {
+        assert.strictEqual(modeCode, 200);
+        assert.deepStrictEqual(result, { ok: true });
+        req(s.port, 'GET', '/api/picture-processing', undefined, auth, function (gameCode, game) {
+          assert.strictEqual(gameCode, 200);
+          assert.deepStrictEqual(game, gameProcessing('smooth'));
+          done();
+        });
+      });
+    });
+  });
+});
+
+test('a switch to Game mode during option discovery prevents the picture write', {
+  allowControl: true, token: 't', device: { id: 'fixture_picture_motion_profile_race' }
+}, function (s, done) {
+  var auth = { 'X-Auth-Token': 't' };
+  req(s.port, 'POST', '/api/control', { action: 'truMotion', value: 'smooth' }, auth, function (code, result) {
+    req(s.port, 'GET', '/api/picture-processing', undefined, auth, function (getCode, current) {
+      assert.deepStrictEqual({ code: code, result: result, getCode: getCode, current: current, writes: processingWrites(s) }, {
+        code: 200, result: { ok: false, error: 'The active picture profile changed or could not be confirmed' },
+        getCode: 200, current: gameProcessing('off'), writes: []
+      });
+      done();
+    });
+  });
 });
 
 test('startup leaves foreign mounts and legacy staging alone', {

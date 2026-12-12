@@ -21,6 +21,8 @@ TV. Named after webOS's own internal codename for the platform.
 
 1. **Controlling the TV without the cloud.** A D-pad to navigate the TV itself, volume, mute, media playback keys (play, pause, stop, skip), app launcher, picture presets, sound output routing, power and reboot.
 
+   **Control → Picture** includes TruMotion and Super Resolution for the active input and picture mode. Each offers **Off** and the options the TV exposes. Game mode and unreadable settings are left untouched. TruMotion can make motion look smoother at the cost of input lag; neither control increases the console's rendered FPS.
+
 2. **Seeing what the TV collects, and switching it off.** Whether LG's
    content-recognition engine is running and sampling your screen, your
    advertising identifier and whether ad tracking is limited, and every data
