@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0-rc.2 (pre-release)
+
+- Add TruMotion and Super Resolution controls for the active picture profile. Leave Game mode and unreadable settings untouched.
+- Add a built-in experimental energy profile and a form for configuring custom profiles.
+
 ## 0.37.0-rc.1 (pre-release)
 
 First pre-release of Marmota TV. Not yet installed or accepted on a TV; see [Compatibility](docs/COMPATIBILITY.md) and [Testing](docs/TESTING.md).
