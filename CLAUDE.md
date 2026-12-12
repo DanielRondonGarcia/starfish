@@ -9,9 +9,9 @@ it, tag, and let the release workflow publish. No approval step.
 
 ## The TV runs what main has
 
-Install on the TV only from a commit that is on `main` and pushed to both
-remotes (`origin` on GitHub, `forge` on git.nateshome.net). Name the
-installed binary hashes in the commit or the handoff. Scratch worktrees are
+Install on the TV only from a GitHub release whose tagged commit is on
+`origin/main`. Verify the published archive checksum and record the
+installed file hashes in the handoff. Scratch worktrees are
 for experiments; merge or remove them before the session ends, and never
 leave the only copy of installed code under `/tmp`.
 
